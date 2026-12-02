@@ -78,7 +78,7 @@ public static class DiskExplorerHtmlReader
 
         ApplyChildrenCounts(nodes);
         progress?.Report(100);
-        return new DiskExplorerHtmlReportDocument(nodes, summary);
+        return new DiskExplorerHtmlReportDocument(nodes, summary) { SourceDirectory = reportRoot };
     }
 
     private static void ApplyChildrenCounts(List<Dictionary<string, object?>> nodes)

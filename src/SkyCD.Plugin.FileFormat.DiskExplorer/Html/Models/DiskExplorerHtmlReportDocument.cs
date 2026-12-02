@@ -12,6 +12,7 @@ public sealed class DiskExplorerHtmlReportDocument(
     DiskExplorerHtmlImportSummary summary) : IReadOnlyList<Dictionary<string, object?>>
 {
     public DiskExplorerHtmlImportSummary Summary { get; } = summary;
+    internal string? SourceDirectory { get; init; }
 
     public IReadOnlyList<Dictionary<string, object?>> Rows { get; } = rows;
 
