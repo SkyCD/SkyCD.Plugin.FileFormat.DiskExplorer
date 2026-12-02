@@ -22,6 +22,7 @@ internal sealed record ItemModel
     public string? RawItemType { get; init; }
     public string? PageHref { get; init; }
     public string? ThumbSrc { get; init; }
+    public bool ThumbnailOmitted { get; init; }
     public Dictionary<string, string> Fields { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> Extra { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public List<ItemModel> NestedItems { get; init; } = [];
@@ -138,6 +139,7 @@ internal sealed record PageModel(string? Title, List<ItemModel> TopItems)
             RawItemType = rawItemType,
             PageHref = pageHref,
             ThumbSrc = string.IsNullOrWhiteSpace(thumb) ? null : thumb,
+            ThumbnailOmitted = element.Children.Any(child => child.ClassList.Contains("dx-thumbnail-omitted")),
             Fields = fields,
             ChildLinks = childLinks
         };
@@ -275,9 +277,9 @@ internal sealed class NodeBuilder(
                      pageDirectory ?? string.Empty,
                      checkAssets: false, cancellationToken))
         {
-            if (!properties.ContainsKey(key))
+            if (properties.TryAdd(key, value) && key == "ThumbnailOmitted")
             {
-                properties[key] = value;
+                ReportThumbnailOmission(primary.Name);
             }
         }
     }
@@ -432,6 +434,10 @@ internal sealed class NodeBuilder(
         }
 
         var properties = ExtractProperties(item, pageDirectory, checkAssets: true, cancellationToken: cancellationToken);
+        if (item.ThumbnailOmitted)
+        {
+            ReportThumbnailOmission(name);
+        }
         properties["DiskExplorerHtmlSource"] = "DiskExplorerHtml";
         properties["HtmlPage"] = pageRef;
         if (!string.IsNullOrWhiteSpace(item.RawItemType))
@@ -519,7 +525,18 @@ internal sealed class NodeBuilder(
             ResolveThumbnail(properties, item.ThumbSrc, pageDirectory, cancellationToken);
         }
 
+        if (item.ThumbnailOmitted)
+        {
+            properties["ThumbnailOmitted"] = "true";
+        }
+
         return properties;
+    }
+
+    private void ReportThumbnailOmission(string? name)
+    {
+        summary.Partial = true;
+        summary.Notes.Add($"Thumbnail omitted for '{name}'.");
     }
 
     private string UniqueId(string candidate)

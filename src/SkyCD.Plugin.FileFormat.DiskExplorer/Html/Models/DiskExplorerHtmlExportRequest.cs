@@ -19,7 +19,8 @@ public sealed record DiskExplorerHtmlExportRequest
     public string EncodingName { get; init; } = "utf-8";
 
     /// <summary>
-    /// Copies row <c>ThumbnailFile</c> assets into the bundle when true. Default true.
+    /// Copies row <c>ThumbnailFile</c> assets with a full source path into the bundle when true.
+    /// Reports an omission alongside the item when its thumbnail cannot be included. Default true.
     /// </summary>
     public bool IncludeThumbnails { get; init; } = true;
 }

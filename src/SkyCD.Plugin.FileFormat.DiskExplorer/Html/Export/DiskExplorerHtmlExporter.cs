@@ -160,17 +160,7 @@ public static class DiskExplorerHtmlExporter
         writer.Write($" data-name=\"{HttpUtility.HtmlAttributeEncode(node.Name)}\"");
         writer.Write($" data-size=\"{node.Size.ToString(CultureInfo.InvariantCulture)}\"");
 
-        var date = PropertyText(node, "Date");
-        if (!string.IsNullOrWhiteSpace(date))
-        {
-            writer.Write($" data-date=\"{HttpUtility.HtmlAttributeEncode(date)}\"");
-        }
-
-        var time = PropertyText(node, "Time");
-        if (!string.IsNullOrWhiteSpace(time))
-        {
-            writer.Write($" data-time=\"{HttpUtility.HtmlAttributeEncode(time)}\"");
-        }
+        WriteDateTimeAttributes(writer, node);
 
         var formatType = PropertyText(node, "FormatType");
         if (!string.IsNullOrWhiteSpace(formatType))
@@ -219,14 +209,7 @@ public static class DiskExplorerHtmlExporter
             writer.Write($"<div class=\"dx-desc\">{HttpUtility.HtmlEncode(description)}</div>\n");
         }
 
-        if (request.IncludeThumbnails)
-        {
-            var thumb = CopyThumbnail(node, thumbsDirectory, ref thumbCounter);
-            if (thumb is not null)
-            {
-                writer.Write($"<img class=\"dx-thumb\" src=\"{HttpUtility.HtmlAttributeEncode(thumb)}\" alt=\"\">\n");
-            }
-        }
+        WriteThumbnail(writer, node, thumbsDirectory, ref thumbCounter, request.IncludeThumbnails, linkPrefix);
 
         // Index entries are shells only: their children live on the linked subpage.
         // Subpage primaries inline files and link subfolders. Files always inline
@@ -265,6 +248,7 @@ public static class DiskExplorerHtmlExporter
         writer.Write($"<div class=\"dx-item\" data-itemtype=\"{itemType}\"");
         writer.Write($" data-name=\"{HttpUtility.HtmlAttributeEncode(node.Name)}\"");
         writer.Write($" data-size=\"{node.Size.ToString(CultureInfo.InvariantCulture)}\"");
+        WriteDateTimeAttributes(writer, node);
         var formatType = PropertyText(node, "FormatType");
         if (!string.IsNullOrWhiteSpace(formatType))
         {
@@ -279,14 +263,7 @@ public static class DiskExplorerHtmlExporter
             writer.Write($"<div class=\"dx-desc\">{HttpUtility.HtmlEncode(description)}</div>\n");
         }
 
-        if (request.IncludeThumbnails)
-        {
-            var thumb = CopyThumbnail(node, thumbsDirectory, ref thumbCounter);
-            if (thumb is not null)
-            {
-                writer.Write($"<img class=\"dx-thumb\" src=\"{HttpUtility.HtmlAttributeEncode(thumb)}\" alt=\"\">\n");
-            }
-        }
+        WriteThumbnail(writer, node, thumbsDirectory, ref thumbCounter, request.IncludeThumbnails, linkPrefix);
 
         if (tree.ChildrenByParent.TryGetValue(node.Id, out var direct))
         {
@@ -306,10 +283,42 @@ public static class DiskExplorerHtmlExporter
         writer.Write("</div>\n");
     }
 
-    private static string? CopyThumbnail(ExportNode node, string thumbsDirectory, ref int thumbCounter)
+    private static void WriteDateTimeAttributes(TextWriter writer, ExportNode node)
+    {
+        if (PropertyText(node, "Date") is { } date)
+        {
+            writer.Write($" data-date=\"{HttpUtility.HtmlAttributeEncode(date)}\"");
+        }
+
+        if (PropertyText(node, "Time") is { } time)
+        {
+            writer.Write($" data-time=\"{HttpUtility.HtmlAttributeEncode(time)}\"");
+        }
+    }
+
+    private static void WriteThumbnail(TextWriter writer, ExportNode node, string thumbsDirectory,
+        ref int thumbCounter, bool includeThumbnails, string linkPrefix)
     {
         var source = PropertyText(node, "ThumbnailFile");
-        if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
+        var thumb = includeThumbnails && source is not null
+            ? CopyThumbnail(source, thumbsDirectory, ref thumbCounter)
+            : null;
+        if (thumb is not null)
+        {
+            writer.Write($"<img class=\"dx-thumb\" src=\"{HttpUtility.HtmlAttributeEncode(linkPrefix + thumb)}\" alt=\"\">\n");
+        }
+        else if (source is not null || PropertyText(node, "ThumbnailReference") is not null ||
+                 bool.TryParse(PropertyText(node, "HasThumbnail"), out var hasThumbnail) && hasThumbnail ||
+                 bool.TryParse(PropertyText(node, "ThumbnailOmitted"), out var omitted) && omitted)
+        {
+            writer.Write("<div class=\"dx-thumbnail-omitted\">Thumbnail omitted from this report.</div>\n");
+        }
+    }
+
+    private static string? CopyThumbnail(string source, string thumbsDirectory, ref int thumbCounter)
+    {
+        // Imported paths are relative to the original report, whose location is not available on export.
+        if (!Path.IsPathFullyQualified(source) || !File.Exists(source))
         {
             return null;
         }
