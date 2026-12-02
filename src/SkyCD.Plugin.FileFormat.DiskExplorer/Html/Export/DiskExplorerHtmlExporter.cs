@@ -209,7 +209,7 @@ public static class DiskExplorerHtmlExporter
             writer.Write($"<div class=\"dx-desc\">{HttpUtility.HtmlEncode(description)}</div>\n");
         }
 
-        WriteThumbnail(writer, node, thumbsDirectory, ref thumbCounter, request.IncludeThumbnails, linkPrefix);
+        WriteThumbnail(writer, node, thumbsDirectory, ref thumbCounter, request, linkPrefix);
 
         // Index entries are shells only: their children live on the linked subpage.
         // Subpage primaries inline files and link subfolders. Files always inline
@@ -263,7 +263,7 @@ public static class DiskExplorerHtmlExporter
             writer.Write($"<div class=\"dx-desc\">{HttpUtility.HtmlEncode(description)}</div>\n");
         }
 
-        WriteThumbnail(writer, node, thumbsDirectory, ref thumbCounter, request.IncludeThumbnails, linkPrefix);
+        WriteThumbnail(writer, node, thumbsDirectory, ref thumbCounter, request, linkPrefix);
 
         if (tree.ChildrenByParent.TryGetValue(node.Id, out var direct))
         {
@@ -297,11 +297,11 @@ public static class DiskExplorerHtmlExporter
     }
 
     private static void WriteThumbnail(TextWriter writer, ExportNode node, string thumbsDirectory,
-        ref int thumbCounter, bool includeThumbnails, string linkPrefix)
+        ref int thumbCounter, DiskExplorerHtmlExportRequest request, string linkPrefix)
     {
         var source = PropertyText(node, "ThumbnailFile");
-        var thumb = includeThumbnails && source is not null
-            ? CopyThumbnail(source, thumbsDirectory, ref thumbCounter)
+        var thumb = request.IncludeThumbnails && source is not null
+            ? CopyThumbnail(source, request.ThumbnailSourceDirectory, thumbsDirectory, ref thumbCounter)
             : null;
         if (thumb is not null)
         {
@@ -315,9 +315,20 @@ public static class DiskExplorerHtmlExporter
         }
     }
 
-    private static string? CopyThumbnail(string source, string thumbsDirectory, ref int thumbCounter)
+    private static string? CopyThumbnail(string source, string? sourceDirectory, string thumbsDirectory,
+        ref int thumbCounter)
     {
-        // Imported paths are relative to the original report, whose location is not available on export.
+        if (sourceDirectory is not null)
+        {
+            if (!DiskExplorerHtmlPath.TryResolveWithinRoot(sourceDirectory, sourceDirectory, source,
+                    out var fullPath, out _) || !IsLocalBundleAsset(sourceDirectory, fullPath))
+            {
+                return null;
+            }
+
+            source = fullPath;
+        }
+
         if (!Path.IsPathFullyQualified(source) || !File.Exists(source))
         {
             return null;
@@ -340,6 +351,25 @@ public static class DiskExplorerHtmlExporter
         {
             return null;
         }
+    }
+
+    private static bool IsLocalBundleAsset(string root, string fullPath)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var path = fullPath; path is not null; path = Path.GetDirectoryName(path))
+        {
+            if (string.Equals(path, root, comparison))
+            {
+                return true;
+            }
+
+            if (DiskExplorerHtmlPath.IsReparsePoint(path))
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static string PageFileName(ExportNode node, ExportTree tree)
@@ -465,7 +495,11 @@ public static class DiskExplorerHtmlExporter
             return request;
         }
 
-        return new DiskExplorerHtmlExportRequest { Rows = CoerceRows(payload) };
+        return new DiskExplorerHtmlExportRequest
+        {
+            Rows = CoerceRows(payload),
+            ThumbnailSourceDirectory = (payload as DiskExplorerHtmlReportDocument)?.SourceDirectory
+        };
     }
 
     private static IEnumerable<Dictionary<string, object?>> CoerceRows(object? payload)

@@ -16,7 +16,7 @@ public sealed class DiskExplorerHtmlRoundTripTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CompleteReportPreservesInlineTimestampsAndReportsUnavailableThumbnails(bool provideThumbnailPath)
+    public async Task CompleteReportPreservesInlineTimestampsAndReportsUnavailableThumbnails(bool preserveSourceBundle)
     {
         using var workspace = new TestWorkspace();
         var plugin = new DiskExplorerHtmlPlugin();
@@ -26,11 +26,6 @@ public sealed class DiskExplorerHtmlRoundTripTests
         Assert.Equal("true", originalVolume["HasThumbnail"]);
         Assert.Equal("index/thumbs/t0000.png", originalVolume["ThumbnailFile"]);
         var thumbnailPath = Path.Combine(Path.GetDirectoryName(inputPath)!, (string)originalVolume["ThumbnailFile"]!);
-        if (provideThumbnailPath)
-        {
-            originalVolume["ThumbnailFile"] = thumbnailPath;
-        }
-
         var outputPath = workspace.GetPath("catalog.html");
         await using (var output = File.Create(outputPath))
         {
@@ -39,7 +34,7 @@ public sealed class DiskExplorerHtmlRoundTripTests
                 Target = output,
                 FileName = "catalog.html",
                 FormatId = plugin.SupportedFormat.FormatId,
-                Payload = original
+                Payload = preserveSourceBundle ? original : original.Rows
             });
             Assert.True(result.Success, result.Error);
         }
@@ -54,7 +49,7 @@ public sealed class DiskExplorerHtmlRoundTripTests
         Assert.Equal("11:31:00", readme["TimeNormalized"]);
 
         var reopenedVolume = Properties(reopened, "volume:Backup 2024");
-        if (provideThumbnailPath)
+        if (preserveSourceBundle)
         {
             Assert.Equal("true", reopenedVolume["HasThumbnail"]);
             Assert.Equal("catalog/thumbs/t0000.png", reopenedVolume["ThumbnailFile"]);
