@@ -1,6 +1,6 @@
 using System;
 using System.Text;
-using SkyCD.Plugin.EncodingProfiles;
+using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Models;
 

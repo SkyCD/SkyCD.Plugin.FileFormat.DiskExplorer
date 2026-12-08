@@ -7,7 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using CsvHelper;
-using SkyCD.Plugin.EncodingProfiles;
+using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Models;
 

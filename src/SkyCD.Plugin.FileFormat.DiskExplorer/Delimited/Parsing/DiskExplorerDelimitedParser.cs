@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
-using SkyCD.Plugin.EncodingProfiles;
+using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Import;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Models;
