@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using AngleSharp.Html.Parser;
-using SkyCD.Plugin.EncodingProfiles;
+using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Models;

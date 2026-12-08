@@ -7,7 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
-using SkyCD.Plugin.EncodingProfiles;
+using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Export;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Models;
