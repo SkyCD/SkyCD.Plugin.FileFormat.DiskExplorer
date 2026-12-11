@@ -1,3 +1,8 @@
+using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Models;
+using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
+using SkyCD.SDK.Capabilities.Catalog;
+using System.Runtime.CompilerServices;
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Threading;
@@ -13,7 +18,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Html;
 /// (read and write). Detection requires report-shaped markup so unrelated HTML
 /// files sharing the .htm/.html extension are never claimed.
 /// </summary>
-public sealed class DiskExplorerHtmlPlugin : IFileFormatPluginCapability, IContentAwareFileFormatCapability, IDataLossAwareFileFormatCapability
+public sealed class DiskExplorerHtmlPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
 {
     public FileFormatDescriptor SupportedFormat =>
         new(
@@ -24,12 +29,9 @@ public sealed class DiskExplorerHtmlPlugin : IFileFormatPluginCapability, IConte
             CanRead: true,
             CanWrite: true);
 
-    public bool PreservesCatalogScope => false;
-
-    public FileFormatDataLossAssessment AssessDataLoss(FileFormatDataLossRequest request) =>
-        new(FileFormatDataLossAssessmentBuilder.AssessEntries(request,
-            FileFormatEntryFieldSupport.ParentId | FileFormatEntryFieldSupport.Kind |
-            FileFormatEntryFieldSupport.Size | FileFormatEntryFieldSupport.Properties));
+    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
+        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
+        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer HTML report.
@@ -60,76 +62,50 @@ public sealed class DiskExplorerHtmlPlugin : IFileFormatPluginCapability, IConte
         }
     }
 
-    public async Task<FileFormatReadResult> ReadAsync(
-        FileFormatReadRequest request,
-        CancellationToken cancellationToken = default)
+    public FileReadResult ReadAsync(string sourcePath, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var initialPosition = request.Source.CanSeek ? request.Source.Position : -1;
-            try
-            {
-                if (request.Source.CanSeek && !DiskExplorerHtmlRecognizer.IsDiskExplorerHtml(request.Source))
-                {
-                    throw new Exceptions.DiskExplorerHtmlUnsupportedSchemaException();
-                }
-            }
-            finally
-            {
-                if (initialPosition >= 0 && request.Source.CanSeek)
-                {
-                    request.Source.Position = initialPosition;
-                }
-            }
+        var metadata = new Dictionary<string, object?>(StringComparer.Ordinal);
+        return new FileReadResult(ReadRecordsAsync(sourcePath, metadata, cancellationToken), metadata);
+    }
 
-            request.Progress?.Report(10);
-            var document = await Task.Run(
-                () => DiskExplorerHtmlReader.Parse(
-                    request.Source, request.SourcePath, request.Progress, cancellationToken),
-                cancellationToken);
-            request.Progress?.Report(100);
-
-            return new FileFormatReadResult
-            {
-                Success = true,
-                Payload = document
-            };
-        }
-        catch (OperationCanceledException)
+    private static async IAsyncEnumerable<CatalogRecord> ReadRecordsAsync(
+        string sourcePath, Dictionary<string, object?> metadata, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var document = await ReadDocumentAsync(sourcePath, cancellationToken);
+        metadata["importSummary"] = document.Summary;
+        foreach (var row in document.Rows)
         {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new FileFormatReadResult
-            {
-                Success = false,
-                Error = exception.Message
-            };
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return DiskExplorerRecordProjection.FromRow(row);
         }
     }
 
-    public async Task<FileFormatWriteResult> WriteAsync(
-        FileFormatWriteRequest request,
-        CancellationToken cancellationToken = default)
+    internal static async Task<DiskExplorerHtmlReportDocument> ReadDocumentAsync(
+        string sourcePath, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await DiskExplorerHtmlExporter.ExportAsync(
-                request.Target, request.FileName, request.Payload, request.Progress, cancellationToken);
-            return new FileFormatWriteResult { Success = true };
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new FileFormatWriteResult
-            {
-                Success = false,
-                Error = exception.Message
-            };
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = File.OpenRead(sourcePath);
+        if (!DiskExplorerHtmlRecognizer.IsDiskExplorerHtml(stream))
+            throw new Exceptions.DiskExplorerHtmlUnsupportedSchemaException();
+
+        stream.Position = 0;
+        return await Task.Run(
+            () => DiskExplorerHtmlReader.Parse(stream, sourcePath, null, cancellationToken),
+            cancellationToken);
     }
+
+    public async Task<long> WriteAsync(string destinationPath, IAsyncEnumerable<CatalogRecord> records,
+        IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
+    {
+        var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await WritePayloadAsync(stream, Path.GetFileName(destinationPath), rows, cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+        return stream.Length;
+    }
+
+    internal static Task WritePayloadAsync(Stream stream, string fileName, object payload,
+        CancellationToken cancellationToken = default) =>
+        DiskExplorerHtmlExporter.ExportAsync(stream, fileName, payload, null, cancellationToken);
 }
