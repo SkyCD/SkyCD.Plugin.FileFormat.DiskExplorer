@@ -73,8 +73,7 @@ public sealed class DiskExplorerDelimitedPlugin : IFileFormatPluginCapability, I
             {
                 if (request.Source.CanSeek && !DiskExplorerDelimitedRecognizer.IsDiskExplorerDelimited(request.Source))
                 {
-                    throw new Exceptions.DiskExplorerDelimitedAmbiguousException(
-                        "content was not recognized as a Disk Explorer delimited-text report: no header row with known column labels found.");
+                    throw new Exceptions.DiskExplorerDelimitedSignatureMismatchException();
                 }
             }
             finally

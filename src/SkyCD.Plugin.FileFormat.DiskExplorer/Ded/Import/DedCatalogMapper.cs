@@ -119,7 +119,7 @@ public static class DedCatalogMapper
             var item = new PendingRow(key, row, properties, ReadString(row, "parentId"));
             if (!byKey.TryAdd(key, item))
             {
-                throw new DedModelException("catalog rows contain duplicate node ids.");
+                throw new DedDuplicateNodeIdException();
             }
 
             item.ObjectId = ReadUlong(properties, ObjectIdProperty)
@@ -128,7 +128,7 @@ public static class DedCatalogMapper
             {
                 if (explicitId == 0 || !usedIds.Add(explicitId))
                 {
-                    throw new DedModelException("catalog rows contain duplicate or zero object ids.");
+                    throw new DedInvalidRowObjectIdException();
                 }
 
                 highestId = Math.Max(highestId, explicitId);
@@ -567,7 +567,7 @@ public static class DedCatalogMapper
         }
         catch (FormatException)
         {
-            throw new DedModelException($"row property '{key}' is not valid base64.");
+            throw new DedInvalidPropertyBase64Exception(key);
         }
     }
 

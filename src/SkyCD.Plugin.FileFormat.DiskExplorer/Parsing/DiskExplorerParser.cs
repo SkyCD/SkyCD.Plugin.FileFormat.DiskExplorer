@@ -47,7 +47,7 @@ public static class DiskExplorerParser
         }
         catch (Exception exception) when (exception is XmlException or IOException or NotSupportedException or ArgumentException)
         {
-            throw new DiskExplorerMalformedDocumentException(exception.Message, exception);
+            throw new DiskExplorerXmlParseException(exception);
         }
     }
 
@@ -72,14 +72,12 @@ public static class DiskExplorerParser
                 case XmlNodeType.Element:
                     if (reader.Depth > MaxDepth)
                     {
-                        throw new DiskExplorerMalformedDocumentException(
-                            $"Disk Explorer XML report nesting exceeds the maximum supported depth of {MaxDepth}.");
+                        throw new DiskExplorerXmlDepthLimitException(MaxDepth);
                     }
 
                     if (items.Count >= MaxItems)
                     {
-                        throw new DiskExplorerMalformedDocumentException(
-                            $"Disk Explorer XML report exceeds the maximum supported item count of {MaxItems}.");
+                        throw new DiskExplorerXmlItemLimitException(MaxItems);
                     }
 
                     if (!rootSeen)
@@ -136,7 +134,7 @@ public static class DiskExplorerParser
 
         if (!rootSeen)
         {
-            throw new DiskExplorerMalformedDocumentException("XML document has no report root element.");
+            throw new DiskExplorerMissingReportRootException();
         }
 
         if (items.TrueForAll(static item => item is null))
@@ -399,8 +397,7 @@ public static class DiskExplorerParser
             }
             else
             {
-                throw new DiskExplorerMalformedDocumentException(
-                    $"ITEM element mixes child elements with text content.");
+                throw new DiskExplorerMixedItemContentException();
             }
         }
 
@@ -457,8 +454,7 @@ public static class DiskExplorerParser
             if (frame.Fields.TryGetValue(numeric, out var text) && !string.IsNullOrWhiteSpace(text)
                 && !ulong.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out _))
             {
-                throw new DiskExplorerMalformedDocumentException(
-                    $"ITEM field '{numeric}' is not an unsigned decimal number: '{text}'.");
+                throw new DiskExplorerInvalidUnsignedFieldException(numeric, text);
             }
         }
     }

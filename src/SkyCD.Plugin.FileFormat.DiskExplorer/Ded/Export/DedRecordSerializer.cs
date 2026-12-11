@@ -20,7 +20,7 @@ public static class DedRecordSerializer
         ArgumentNullException.ThrowIfNull(value);
         if (value.IsUnknownKind)
         {
-            throw new DedModelException("unknown object kinds are written from their preserved raw record.");
+            throw new DedOpaqueObjectMustUseRawRecordException();
         }
 
         using var stream = new MemoryStream();
@@ -52,7 +52,7 @@ public static class DedRecordSerializer
         var record = stream.ToArray();
         if ((ulong)record.Length > uint.MaxValue)
         {
-            throw new DedModelException("object record exceeds the 32-bit record length field.");
+            throw new DedObjectRecordLengthLimitException();
         }
 
         var length = (uint)record.Length;
@@ -73,7 +73,7 @@ public static class DedRecordSerializer
         var rawKind = cursor.ReadUInt32("object kind");
         if (!DedObjectKinds.IsKnownValue(rawKind))
         {
-            throw new DedCorruptException("unknown object kinds must be preserved as raw records.");
+            throw new DedOpaqueObjectMustRemainRawException();
         }
 
         var result = new DedCatalogObject
@@ -85,7 +85,7 @@ public static class DedRecordSerializer
         var recordLength = cursor.ReadUInt32("record length");
         if (recordLength != record.Length)
         {
-            throw new DedCorruptException("record length does not match the stored record extent.");
+            throw new DedRecordExtentMismatchException();
         }
 
         result.ObjectId = cursor.ReadUInt64("object id");

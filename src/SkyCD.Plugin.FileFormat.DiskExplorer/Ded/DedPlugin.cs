@@ -163,7 +163,7 @@ public sealed class DedPlugin : IFileFormatPluginCapability, IContentAwareFileFo
         }
         else
         {
-            throw new DedModelException("export request has neither a source database nor catalog rows.");
+            throw new DedMissingExportSourceException();
         }
 
         if (request.ExistingDatabase is not null)
@@ -203,10 +203,10 @@ public sealed class DedPlugin : IFileFormatPluginCapability, IContentAwareFileFo
                         property => property.Name,
                         property => (object?)property.Value.Clone(),
                         StringComparer.OrdinalIgnoreCase)
-                    : throw new DedModelException("JSON array items must be objects."))
+                    : throw new DedInvalidJsonRowException())
                 .ToList();
         }
 
-        throw new DedModelException("write payload must be a DED database, report document, export request, or catalog rows.");
+        throw new DedUnsupportedWritePayloadException();
     }
 }

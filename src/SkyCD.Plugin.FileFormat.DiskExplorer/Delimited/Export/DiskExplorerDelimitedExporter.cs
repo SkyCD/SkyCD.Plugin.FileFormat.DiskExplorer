@@ -259,6 +259,6 @@ public static class DiskExplorerDelimitedExporter
             return new DiskExplorerDelimitedExportRequest { Rows = rows };
         }
 
-        throw new DiskExplorerDelimitedMalformedException("Export payload must be catalog rows or delimited export options.");
+        throw new DiskExplorerDelimitedUnsupportedWritePayloadException();
     }
 }

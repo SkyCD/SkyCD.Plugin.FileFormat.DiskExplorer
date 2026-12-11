@@ -35,10 +35,10 @@ public static class DedVolumeTransfer
             }
 
             var item = source.Find(volumeId)
-                ?? throw new DedTransferException("a selected volume does not exist in the source database.");
+                ?? throw new DedMissingSelectedVolumeException();
             if (item.Kind != DedObjectKind.Volume)
             {
-                throw new DedTransferException("a selected object is not a volume.");
+                throw new DedSelectionIsNotVolumeException();
             }
 
             selected.Add(volumeId);
@@ -97,7 +97,7 @@ public static class DedVolumeTransfer
                 var embeddedParent = ReadUInt64(rawRecord, 20);
                 if (embeddedParent != 0 && !included.Contains(embeddedParent))
                 {
-                    throw new DedTransferException("an opaque object references data outside the selection.");
+                    throw new DedOpaqueExternalReferenceException();
                 }
             }
 
@@ -152,8 +152,7 @@ public static class DedVolumeTransfer
         {
             if (item.RawRecord is not null)
             {
-                throw new DedTransferException(
-                    "opaque object records cannot be merged into an existing database.");
+                throw new DedOpaqueMergeUnsupportedException();
             }
 
             var assigned = nextId + 1;

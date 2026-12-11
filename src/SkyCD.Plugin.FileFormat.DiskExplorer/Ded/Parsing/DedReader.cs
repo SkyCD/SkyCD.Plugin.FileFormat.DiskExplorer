@@ -36,7 +36,7 @@ public static class DedReader
         var length = stream.Length;
         if (length < DedFormat.HeaderSize)
         {
-            throw new DedCorruptException("file is shorter than the fixed header.");
+            throw new DedTruncatedHeaderException();
         }
 
         var header = ReadAt(stream, 0, DedFormat.HeaderSize);
@@ -44,7 +44,7 @@ public static class DedReader
         {
             if (header[i] != DedFormat.Magic[i])
             {
-                throw new DedCorruptException("fixed header magic is not DEDB.");
+                throw new DedInvalidSignatureException();
             }
         }
 
@@ -69,12 +69,12 @@ public static class DedReader
         var tableEnd = (ulong)DedFormat.HeaderSize + tableBytes;
         if (tableEnd > (ulong)length)
         {
-            throw new DedCorruptException("offset table extends beyond the end of the file.");
+            throw new DedOffsetTablePastEndException();
         }
 
         if (populatedCount > tableCount)
         {
-            throw new DedCorruptException("populated record count exceeds the offset-table slot count.");
+            throw new DedPopulatedCountExceedsSlotsException();
         }
 
         if ((headerFlags & DedFormat.HeaderFlagPasswordProtected) != 0)
@@ -123,7 +123,7 @@ public static class DedReader
 
         if ((uint)offsets.Count != populatedCount)
         {
-            throw new DedCorruptException("populated record count does not match the non-zero table entries.");
+            throw new DedPopulatedCountMismatchException();
         }
 
         var extents = new List<(uint Offset, int Length)>(offsets.Count);
@@ -150,14 +150,14 @@ public static class DedReader
     {
         if ((ulong)offset + DedFormat.ObjectPrefixSize > (ulong)fileLength)
         {
-            throw new DedCorruptException("object offset points outside the file.");
+            throw new DedObjectOffsetOutsideFileException();
         }
 
         var prefix = ReadAt(stream, offset, DedFormat.ObjectPrefixSize);
         var recordLength = ReadUInt32(prefix, 8);
         if (recordLength < DedFormat.ObjectPrefixSize)
         {
-            throw new DedCorruptException("object record length is smaller than the record prefix.");
+            throw new DedObjectRecordTooShortException();
         }
 
         if (recordLength > (uint)options.MaxRecordBytes)
@@ -167,7 +167,7 @@ public static class DedReader
 
         if ((ulong)offset + recordLength > (ulong)fileLength)
         {
-            throw new DedCorruptException("object record extends beyond the end of the file.");
+            throw new DedObjectRecordPastEndException();
         }
 
         return (offset, (int)recordLength);
@@ -183,7 +183,7 @@ public static class DedReader
 
         if (record.Length < 20)
         {
-            throw new DedCorruptException("unknown object record is too short to carry identity.");
+            throw new DedTruncatedOpaqueIdentityException();
         }
 
         return new DedCatalogObject
@@ -206,7 +206,7 @@ public static class DedReader
             var current = sorted[i];
             if ((ulong)current.Offset < (ulong)previous.Offset + (ulong)previous.Length)
             {
-                throw new DedCorruptException("object records partially overlap.");
+                throw new DedOverlappingRecordsException();
             }
         }
     }
@@ -218,12 +218,12 @@ public static class DedReader
         {
             if (item.ObjectId == 0)
             {
-                throw new DedCorruptException("object id zero is reserved.");
+                throw new DedReservedOnDiskObjectIdException();
             }
 
             if (!byId.TryAdd(item.ObjectId, item))
             {
-                throw new DedCorruptException("object ids are not unique.");
+                throw new DedDuplicateOnDiskObjectIdException();
             }
         }
 
@@ -231,14 +231,14 @@ public static class DedReader
         {
             if (item.ParentId != 0 && !byId.ContainsKey(item.ParentId))
             {
-                throw new DedCorruptException("object references a missing parent.");
+                throw new DedMissingOnDiskParentException();
             }
 
             foreach (var childId in item.ChildIds)
             {
                 if (!byId.ContainsKey(childId))
                 {
-                    throw new DedCorruptException("object references a missing child.");
+                    throw new DedMissingOnDiskChildException();
                 }
             }
         }
@@ -262,7 +262,7 @@ public static class DedReader
             {
                 if (!chain.Add(current.ObjectId))
                 {
-                    throw new DedCorruptException("object graph contains a cycle.");
+                    throw new DedOnDiskGraphCycleException();
                 }
 
                 if (!byId.TryGetValue(current.ParentId, out var parent))
@@ -315,7 +315,7 @@ public static class DedReader
                 var next = edges[edge];
                 if (color[next] == 1)
                 {
-                    throw new DedCorruptException("object graph contains a cycle.");
+                    throw new DedOnDiskGraphCycleException();
                 }
 
                 if (color[next] == 0)
@@ -359,7 +359,7 @@ public static class DedReader
     {
         if (count < 0 || offset < 0 || (ulong)offset + (ulong)count > (ulong)stream.Length)
         {
-            throw new DedCorruptException("read range extends beyond the end of the file.");
+            throw new DedReadPastEndException();
         }
 
         stream.Position = offset;
@@ -370,7 +370,7 @@ public static class DedReader
             var read = stream.Read(buffer, total, count - total);
             if (read == 0)
             {
-                throw new DedCorruptException("file ended unexpectedly.");
+                throw new DedTruncatedFileException();
             }
 
             total += read;

@@ -357,8 +357,7 @@ public static class DiskExplorerHtmlReader
 
             if (visitedPages.Count >= MaxPages)
             {
-                throw new DiskExplorerHtmlMalformedDocumentException(
-                    $"Report exceeds the maximum supported page count of {MaxPages}.");
+                throw new DiskExplorerHtmlPageCountLimitException(MaxPages);
             }
 
             visiting.Add(target);
@@ -434,14 +433,13 @@ public static class DiskExplorerHtmlReader
             buffer.Write(chunk, 0, read);
             if (buffer.Length > maxBytes)
             {
-                throw new DiskExplorerHtmlMalformedDocumentException(
-                    $"Report {what} exceeds the maximum supported size of {maxBytes} bytes.");
+                throw new DiskExplorerHtmlPageSizeLimitException(what, maxBytes);
             }
         }
 
         if (buffer.Length == 0)
         {
-            throw new DiskExplorerHtmlMalformedDocumentException($"Report {what} is empty.");
+            throw new DiskExplorerHtmlEmptyPageException(what);
         }
 
         return buffer.ToArray();
@@ -481,8 +479,7 @@ public static class DiskExplorerHtmlReader
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
         {
-            throw new DiskExplorerHtmlMalformedDocumentException(
-                "Report declares Windows-1252 but the code page is unavailable on this platform.");
+            throw new DiskExplorerHtmlUnavailableWindows1252Exception();
         }
     }
 

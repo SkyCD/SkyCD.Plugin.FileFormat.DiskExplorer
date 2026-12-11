@@ -35,8 +35,7 @@ public static class DiskExplorerHtmlExporter
         ArgumentNullException.ThrowIfNull(target);
         if (target is not FileStream fileTarget)
         {
-            throw new DiskExplorerHtmlMalformedDocumentException(
-                "HTML bundle export requires a file target so the sibling page directory can be written next to it.");
+            throw new DiskExplorerHtmlMissingBundleTargetException();
         }
 
         var request = NormalizeRequest(payload);
@@ -517,10 +516,10 @@ public static class DiskExplorerHtmlExporter
                         property => property.Name,
                         property => ReadJsonValue(property.Value),
                         StringComparer.OrdinalIgnoreCase)
-                    : throw new DiskExplorerHtmlMalformedDocumentException("JSON array items must be objects."));
+                    : throw new DiskExplorerHtmlInvalidJsonRowException());
         }
 
-        throw new DiskExplorerHtmlMalformedDocumentException("Export payload must be catalog rows or a JSON array of objects.");
+        throw new DiskExplorerHtmlUnsupportedWritePayloadException();
     }
 
     private static object? ReadJsonValue(System.Text.Json.JsonElement element)
@@ -652,7 +651,7 @@ public static class DiskExplorerHtmlExporter
         {
             "utf-8" or "utf8" => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             "windows-1252" or "cp1252" or "1252" => ResolveCodePage(1252),
-            _ => throw new DiskExplorerHtmlMalformedDocumentException($"Unsupported HTML encoding '{name}'.")
+            _ => throw new DiskExplorerHtmlUnsupportedEncodingException(name)
         };
     }
 
@@ -664,7 +663,7 @@ public static class DiskExplorerHtmlExporter
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
         {
-            throw new DiskExplorerHtmlMalformedDocumentException($"Code page {codePage} is not available on this platform.");
+            throw new DiskExplorerHtmlUnavailableCodePageException(codePage);
         }
     }
 

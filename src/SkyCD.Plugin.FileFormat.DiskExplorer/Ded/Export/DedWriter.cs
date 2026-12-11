@@ -29,7 +29,7 @@ public static class DedWriter
         var tableEnd = (ulong)DedFormat.HeaderSize + tableBytes;
         if (tableEnd > DedFormat.MaximumFileSize)
         {
-            throw new DedModelException("offset table exceeds the 32-bit file address space.");
+            throw new DedOffsetTableAddressLimitException();
         }
 
         var offsets = new uint[records.Count];
@@ -38,7 +38,7 @@ public static class DedWriter
         {
             if (position > DedFormat.MaximumFileSize)
             {
-                throw new DedModelException("serialized database exceeds the 32-bit file address space.");
+                throw new DedFileAddressLimitException();
             }
 
             offsets[i] = (uint)position;
@@ -47,7 +47,7 @@ public static class DedWriter
 
         if (position > DedFormat.MaximumFileSize)
         {
-            throw new DedModelException("serialized database exceeds the 32-bit file address space.");
+            throw new DedFileAddressLimitException();
         }
 
         var header = BuildHeader(database, (uint)slotCount, (uint)records.Count);
@@ -84,7 +84,7 @@ public static class DedWriter
         var directory = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrEmpty(directory))
         {
-            throw new DedModelException("target path has no directory.");
+            throw new DedMissingTargetDirectoryException();
         }
 
         Directory.CreateDirectory(directory);
@@ -134,12 +134,12 @@ public static class DedWriter
         {
             if (item.ObjectId == 0)
             {
-                throw new DedModelException("object id zero is reserved.");
+                throw new DedReservedObjectIdException();
             }
 
             if (!byId.TryAdd(item.ObjectId, item))
             {
-                throw new DedModelException("object ids are not unique.");
+                throw new DedDuplicateObjectIdException();
             }
         }
 
@@ -147,19 +147,19 @@ public static class DedWriter
         {
             if (item.ParentId != 0 && !byId.ContainsKey(item.ParentId))
             {
-                throw new DedModelException("object references a missing parent.");
+                throw new DedMissingObjectParentException();
             }
 
             foreach (var childId in item.ChildIds)
             {
                 if (!byId.TryGetValue(childId, out var child))
                 {
-                    throw new DedModelException("object references a missing child.");
+                    throw new DedMissingObjectChildException();
                 }
 
                 if (child.ParentId != item.ObjectId)
                 {
-                    throw new DedModelException("child parent ids do not match their owning object.");
+                    throw new DedInconsistentChildParentException();
                 }
             }
         }
@@ -173,7 +173,7 @@ public static class DedWriter
             {
                 if (item.RawRecord is null || item.RawRecord.Length < 20)
                 {
-                    throw new DedModelException("unknown object kind has no preserved raw record.");
+                    throw new DedMissingOpaqueRecordException();
                 }
 
                 records.Add(item.RawRecord);
@@ -192,7 +192,7 @@ public static class DedWriter
         var slots = Math.Max(DedFormat.InitialTableSlots, Math.Max(database.TableSlotCount, objectCount));
         if ((ulong)slots * 4UL + DedFormat.HeaderSize > DedFormat.MaximumFileSize)
         {
-            throw new DedModelException("offset table exceeds the 32-bit file address space.");
+            throw new DedOffsetTableAddressLimitException();
         }
 
         return slots;
@@ -229,7 +229,7 @@ public static class DedWriter
             {
                 if (!chain.Add(current.ObjectId))
                 {
-                    throw new DedModelException("object graph contains a cycle.");
+                    throw new DedObjectGraphCycleException();
                 }
 
                 current = byId[current.ParentId];
@@ -274,7 +274,7 @@ public static class DedWriter
                 var next = edges[edge];
                 if (color[next] == 1)
                 {
-                    throw new DedModelException("object graph contains a cycle.");
+                    throw new DedObjectGraphCycleException();
                 }
 
                 if (color[next] == 0)
