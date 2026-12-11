@@ -94,7 +94,13 @@ public static class DiskExplorerHierarchyBuilder
                             summary.Files++;
                         }
 
-                        nodeInfo[index] = new ItemNodeInfo(fileId, volumeKey, parentInfo?.FolderPath ?? string.Empty);
+                        var childPath = parentInfo?.FolderPath ?? string.Empty;
+                        if (item.Kind == DiskExplorerElementKind.Archive)
+                        {
+                            childPath = childPath.Length == 0 ? name : childPath + "/" + name;
+                        }
+
+                        nodeInfo[index] = new ItemNodeInfo(fileId, volumeKey, childPath);
                         break;
                     }
             }
@@ -239,10 +245,10 @@ public static class DiskExplorerHierarchyBuilder
         var trimmed = value.Trim();
         string[] dateFormats =
         [
-            "o", "yyyy-MM-dd", "MM/dd/yyyy", "dd.MM.yyyy", "dd/MM/yyyy", "yyyyMMdd",
+            "o", "yyyy-MM-dd", "M/d/yyyy", "dd.MM.yyyy", "dd/MM/yyyy", "yyyyMMdd",
             "yyyy-MM-ddTHH:mm:ss.FFFFFFFK"
         ];
-        string[] timeFormats = ["o", "HH:mm:ss", "HH:mm", "hh:mm:ss tt", "hh:mm tt"];
+        string[] timeFormats = ["o", "HH:mm:ss", "HH:mm", "h:mm:ss tt", "h:mm tt"];
 
         if (field == DiskExplorerField.Date
             && DateTime.TryParseExact(trimmed, dateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
@@ -266,7 +272,7 @@ public static class DiskExplorerHierarchyBuilder
             return 0L;
         }
 
-        return ulong.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        return DiskExplorerReportNumbers.TryParse(field, text, out var value)
             ? (long)Math.Min(value, (ulong)long.MaxValue)
             : 0L;
     }

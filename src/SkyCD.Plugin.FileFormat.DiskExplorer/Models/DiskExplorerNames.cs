@@ -42,7 +42,8 @@ public static class DiskExplorerNames
             ["DATE"] = DiskExplorerField.Date,
             ["TIME"] = DiskExplorerField.Time,
             ["TYPE"] = DiskExplorerField.Type,
-            ["DESC"] = DiskExplorerField.Description
+            ["DESC"] = DiskExplorerField.Description,
+            ["Comments"] = DiskExplorerField.Description
         };
 
     public static bool TryParseItemType(string? value, out DiskExplorerElementKind kind)

@@ -41,8 +41,91 @@ internal sealed record PageModel(string? Title, List<ItemModel> TopItems)
             return new PageModel(title, ReadCanonicalItems(dxItems));
         }
 
+        if (document.QuerySelector("meta[name=generator]")?.GetAttribute("content")
+            ?.StartsWith("Disk Explorer Professional ", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return new PageModel(title, ReadProfessionalTable(document, title));
+        }
+
         var legacy = ReadLegacyItem(document, pageName);
         return new PageModel(title, legacy is null ? [] : [legacy]);
+    }
+
+    private static List<ItemModel> ReadProfessionalTable(IDocument document, string? title)
+    {
+        var heading = document.QuerySelectorAll("th").FirstOrDefault(cell => NormalizeLabel(cell.TextContent) == "name");
+        var table = heading?.Closest("table");
+        var header = heading?.Closest("tr");
+        if (table is null || header is null)
+        {
+            return [];
+        }
+
+        var columns = header.Children.Select(cell => NormalizeLabel(cell.TextContent)).ToArray();
+        var isIndex = columns.Contains("files") && columns.Contains("folders");
+        var items = new List<ItemModel>();
+        foreach (var row in table.QuerySelectorAll("tr"))
+        {
+            var cells = row.Children;
+            if (row == header || cells.Length != columns.Length || cells[0]?.LocalName != "td")
+            {
+                continue;
+            }
+
+            var nameCell = cells[0]!;
+            var name = nameCell.TextContent.Trim();
+            if (name.Length == 0 || name == "..")
+            {
+                continue;
+            }
+
+            var link = nameCell.QuerySelectorAll("a[href]").FirstOrDefault(anchor =>
+                !string.IsNullOrWhiteSpace(anchor.TextContent));
+            var href = link?.GetAttribute("href");
+            var icon = Path.GetFileName(nameCell.QuerySelector("img[src]")?.GetAttribute("src"));
+            var kind = isIndex ? DiskExplorerElementKind.Volume : icon switch
+            {
+                "folder.png" or "foldero.png" => DiskExplorerElementKind.Folder,
+                "archive.png" => DiskExplorerElementKind.Archive,
+                _ => DiskExplorerElementKind.File
+            };
+            var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 1; index < columns.Length; index++)
+            {
+                var value = cells[index]!.TextContent.Trim();
+                if (columns[index] == "modified")
+                {
+                    var dateStart = value.LastIndexOf(' ');
+                    if (dateStart > 0)
+                    {
+                        fields["time"] = value[..dateStart];
+                        fields["date"] = value[(dateStart + 1)..];
+                    }
+
+                    continue;
+                }
+
+                if (columns[index] == "attributes")
+                {
+                    fields["attributes"] = value;
+                }
+                else if (MapLegacyField(columns[index]) is { } field)
+                {
+                    fields[field] = value;
+                }
+            }
+
+            items.Add(new ItemModel
+            {
+                Name = name,
+                Kind = kind,
+                RawItemType = DiskExplorerNames.ItemTypeToString(kind),
+                PageHref = href,
+                Fields = fields
+            });
+        }
+
+        return isIndex ? items : [new ItemModel { Name = title, NestedItems = items }];
     }
 
     private static List<ItemModel> ReadCanonicalItems(List<IElement> elements)
@@ -218,7 +301,7 @@ internal sealed record PageModel(string? Title, List<ItemModel> TopItems)
         "date" or "modified" or "last modified" or "creation date" or "created" => "date",
         "time" or "last modified time" => "time",
         "type" or "kind" or "file type" => "type",
-        "description" or "comment" or "notes" or "desc" => "description",
+        "description" or "comment" or "comments" or "notes" or "desc" => "description",
         _ => null
     };
 }
@@ -429,6 +512,11 @@ internal sealed class NodeBuilder(
                 folderPath = parent?.FolderPath ?? string.Empty;
                 var relative = parent is null || string.IsNullOrEmpty(parent.FolderPath) ? name : $"{parent.FolderPath}/{name}";
                 id = UniqueId($"file:{volumeKey}/{relative}");
+                if (kind == DiskExplorerElementKind.Archive)
+                {
+                    folderPath = relative;
+                }
+
                 summary.Files++;
                 break;
         }
@@ -563,9 +651,9 @@ internal sealed class NodeBuilder(
             return 0L;
         }
 
-        var cleaned = text.Trim().Replace(",", string.Empty, StringComparison.Ordinal)
-            .Replace(" ", string.Empty, StringComparison.Ordinal);
-        return ulong.TryParse(cleaned, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        return DiskExplorerReportNumbers.TryParse(DiskExplorerField.Size, text, out var value)
+            || ulong.TryParse(text.Replace(",", string.Empty, StringComparison.Ordinal)
+                .Replace(" ", string.Empty, StringComparison.Ordinal), NumberStyles.None, CultureInfo.InvariantCulture, out value)
             ? (long)Math.Min(value, (ulong)long.MaxValue)
             : 0L;
     }
@@ -575,7 +663,7 @@ internal sealed class NodeBuilder(
         var trimmed = value.Trim();
         string[] formats =
         [
-            "o", "yyyy-MM-dd", "MM/dd/yyyy", "dd.MM.yyyy", "dd/MM/yyyy", "yyyyMMdd",
+            "o", "yyyy-MM-dd", "M/d/yyyy", "dd.MM.yyyy", "dd/MM/yyyy", "yyyyMMdd",
             "yyyy-MM-ddTHH:mm:ss.FFFFFFFK"
         ];
         return DateTime.TryParseExact(trimmed, formats, CultureInfo.InvariantCulture,
@@ -587,7 +675,7 @@ internal sealed class NodeBuilder(
     private static string? NormalizeTime(string value)
     {
         var trimmed = value.Trim();
-        string[] formats = ["o", "HH:mm:ss", "HH:mm", "hh:mm:ss tt", "hh:mm tt"];
+        string[] formats = ["o", "HH:mm:ss", "HH:mm", "h:mm:ss tt", "h:mm tt"];
         return DateTime.TryParseExact(trimmed, formats, CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var parsed)
             ? parsed.ToString("HH:mm:ss", CultureInfo.InvariantCulture)

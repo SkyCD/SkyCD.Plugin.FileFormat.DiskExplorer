@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -452,7 +451,7 @@ public static class DiskExplorerParser
         foreach (var numeric in new[] { DiskExplorerField.Files, DiskExplorerField.Folders, DiskExplorerField.Size })
         {
             if (frame.Fields.TryGetValue(numeric, out var text) && !string.IsNullOrWhiteSpace(text)
-                && !ulong.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                && !DiskExplorerReportNumbers.TryParse(numeric, text, out _))
             {
                 throw new DiskExplorerInvalidUnsignedFieldException(numeric, text);
             }

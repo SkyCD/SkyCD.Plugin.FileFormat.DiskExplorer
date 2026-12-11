@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using SkyCD.Text.Encodings;
@@ -32,6 +33,9 @@ public static class DiskExplorerDelimitedParser
     public const long MaxRows = 10_000_000;
 
     private static readonly char[] CandidateSeparators = [',', '\t', ';', '|'];
+
+    private static readonly string[] ProfessionalColumns =
+        ["Volume", "Folder", "File", "Mark", "Size", "Date", "Time", "Comments"];
 
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
@@ -104,7 +108,7 @@ public static class DiskExplorerDelimitedParser
             IsPartial: partial);
     }
 
-    private sealed record HeaderInfo(char Separator, List<ColumnMapping> Columns);
+    private sealed record HeaderInfo(char Separator, List<ColumnMapping> Columns, bool ProfessionalLayout);
 
     private sealed record ColumnMapping(string Label, DiskExplorerField Field, bool Structural);
 
@@ -291,7 +295,8 @@ public static class DiskExplorerDelimitedParser
         }
 
         headerLines = rowNumber;
-        return new HeaderInfo(best.Separator, columns);
+        return new HeaderInfo(best.Separator, columns,
+            columns.Select(column => column.Label).SequenceEqual(ProfessionalColumns, StringComparer.OrdinalIgnoreCase));
     }
 
     private static StreamReader CreateReader(Stream source, Encoding encoding)
@@ -515,6 +520,18 @@ public static class DiskExplorerDelimitedParser
                 continue;
             }
 
+            if (header.ProfessionalLayout && i == 1)
+            {
+                path = value.Trim() == "." ? null : NormalizePath(value);
+                continue;
+            }
+
+            if (header.ProfessionalLayout && i == 2)
+            {
+                mapped[DiskExplorerField.Name] = value.Trim();
+                continue;
+            }
+
             if (column.Structural)
             {
                 if (column.Label.Equals("VOLUME", StringComparison.OrdinalIgnoreCase)) volume = value.Trim();
@@ -549,6 +566,12 @@ public static class DiskExplorerDelimitedParser
             && !mapped.ContainsKey(DiskExplorerField.Name) && !string.IsNullOrWhiteSpace(volume))
         {
             kind = DiskExplorerElementKind.Volume;
+        }
+        else if (header.ProfessionalLayout && path is not null
+            && mapped.TryGetValue(DiskExplorerField.Name, out var marker) && marker == ".")
+        {
+            kind = DiskExplorerElementKind.Folder;
+            mapped.Remove(DiskExplorerField.Name);
         }
         else if (mapped.ContainsKey(DiskExplorerField.Files) || mapped.ContainsKey(DiskExplorerField.Folders))
         {

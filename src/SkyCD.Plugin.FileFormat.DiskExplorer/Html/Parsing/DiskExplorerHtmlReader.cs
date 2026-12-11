@@ -157,7 +157,7 @@ public static class DiskExplorerHtmlReader
                 var node = builder.AddRoot(item, DiskExplorerElementKind.Volume, rootName, rootDirectory, cancellationToken);
                 VisitOwnPage(item, node, rootDirectory, rootFullPath, depth: 1, cancellationToken);
                 VisitChildLinks(item, node, rootDirectory, rootFullPath, depth: 1, cancellationToken);
-                VisitNested(item, node, rootDirectory, cancellationToken);
+                VisitNested(item, node, rootDirectory, depth: 1, cancellationToken);
             }
 
             if (builder.NodeCount == 0)
@@ -256,6 +256,7 @@ public static class DiskExplorerHtmlReader
             ItemModel item,
             NodeRef node,
             string pageDirectory,
+            int depth,
             CancellationToken cancellationToken)
         {
             foreach (var nested in item.NestedItems)
@@ -267,17 +268,17 @@ public static class DiskExplorerHtmlReader
                         nested.HasChildContent ? DiskExplorerElementKind.Folder : DiskExplorerElementKind.File,
                         node.PageRef, pageDirectory, cancellationToken);
                     VisitPageTarget(nested.PageHref, nested.Name ?? "", node: child,
-                        pageDirectory, currentPage: null, depth: 2, cancellationToken);
-                    VisitChildLinks(nested, child, pageDirectory, currentPage: null, depth: 2, cancellationToken);
-                    VisitNested(nested, child, pageDirectory, cancellationToken);
+                        pageDirectory, currentPage: null, depth, cancellationToken);
+                    VisitChildLinks(nested, child, pageDirectory, currentPage: null, depth, cancellationToken);
+                    VisitNested(nested, child, pageDirectory, depth, cancellationToken);
                     continue;
                 }
 
                 var inline = builder.AddChild(nested, node,
                     nested.HasChildContent ? DiskExplorerElementKind.Folder : DiskExplorerElementKind.File,
                     node.PageRef, pageDirectory, cancellationToken);
-                VisitChildLinks(nested, inline, pageDirectory, currentPage: null, depth: 2, cancellationToken);
-                VisitNested(nested, inline, pageDirectory, cancellationToken);
+                VisitChildLinks(nested, inline, pageDirectory, currentPage: null, depth, cancellationToken);
+                VisitNested(nested, inline, pageDirectory, depth, cancellationToken);
             }
         }
 
@@ -398,7 +399,7 @@ public static class DiskExplorerHtmlReader
                 var pageRef = DiskExplorerHtmlPath.RelativeToRoot(reportRoot, target);
                 VisitOwnPage(page.TopItems[0], node, pageDir, target, depth + 1, cancellationToken);
                 VisitChildLinks(page.TopItems[0], node, pageDir, target, depth + 1, cancellationToken);
-                VisitNested(page.TopItems[0], node, pageDir, cancellationToken);
+                VisitNested(page.TopItems[0], node, pageDir, depth + 1, cancellationToken);
                 foreach (var top in page.TopItems.Skip(1))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -406,7 +407,7 @@ public static class DiskExplorerHtmlReader
                         pageRef, pageDir, cancellationToken);
                     VisitOwnPage(top, child, pageDir, target, depth + 1, cancellationToken);
                     VisitChildLinks(top, child, pageDir, target, depth + 1, cancellationToken);
-                    VisitNested(top, child, pageDir, cancellationToken);
+                    VisitNested(top, child, pageDir, depth + 1, cancellationToken);
                 }
             }
             finally

@@ -126,6 +126,21 @@ public static class DedReader
             throw new DedPopulatedCountMismatchException();
         }
 
+        var catalogTableOffset = ReadUInt32(header, DedProfessionalReader.CatalogTablePointerOffset);
+        if (catalogTableOffset >= tableEnd
+            && (ulong)catalogTableOffset + 4 <= (ulong)length
+            && ReadAt(stream, catalogTableOffset, 4).AsSpan().SequenceEqual("CATT"u8))
+        {
+            if (length > Math.Min(options.MaxBufferedFileBytes, Array.MaxLength))
+            {
+                throw new DedLimitExceededException("file size", (ulong)length);
+            }
+
+            database.Title = string.Empty;
+            return DedProfessionalReader.Read(ReadAt(stream, 0, (int)length), database,
+                offsets, (int)catalogTableOffset, options, cancellationToken);
+        }
+
         var extents = new List<(uint Offset, int Length)>(offsets.Count);
         foreach (var offset in offsets)
         {

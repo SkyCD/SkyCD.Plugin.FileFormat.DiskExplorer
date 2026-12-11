@@ -8,15 +8,30 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Parsing;
 /// Bounds-checked reader over one serialized object record. Every count and
 /// length is validated against the remaining bytes before it is used.
 /// </summary>
-internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
+internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options, int start = 0, int? limit = null)
 {
-    private int position;
+    private readonly int end = limit ?? buffer.Length;
+    private int position = start;
 
     public int Position => position;
 
-    public int Remaining => buffer.Length - position;
+    public int Remaining => end - position;
 
-    public bool IsComplete => position == buffer.Length;
+    public bool IsComplete => position == end;
+
+    public byte ReadByte(string field)
+    {
+        Require(1, field);
+        return buffer[position++];
+    }
+
+    public ushort ReadUInt16(string field)
+    {
+        Require(2, field);
+        var value = (ushort)(buffer[position] | (buffer[position + 1] << 8));
+        position += 2;
+        return value;
+    }
 
     public uint ReadUInt32(string field)
     {
@@ -54,6 +69,12 @@ internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
         Array.Copy(buffer, position, value, 0, count);
         position += count;
         return value;
+    }
+
+    public void Skip(int count, string field)
+    {
+        Require(count, field);
+        position += count;
     }
 
     public int ReadCount(string field, int minimumEntrySize, int limit)
