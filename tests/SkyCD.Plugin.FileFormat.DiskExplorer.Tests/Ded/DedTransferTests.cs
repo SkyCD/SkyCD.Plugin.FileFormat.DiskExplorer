@@ -147,29 +147,20 @@ public sealed class DedTransferTests
     public async Task Plugin_ExportsSelectedVolumesWithOmissions()
     {
         var source = DedTestData.BuildSampleDatabase();
-        var plugin = new DedPlugin();
         using var target = new MemoryStream();
 
-        var result = await plugin.WriteAsync(new FileFormatWriteRequest
+        await DedPlugin.WritePayloadAsync(target, "disc1.ded", new DedExportRequest
         {
-            FormatId = "disk-explorer-ded",
-            FileName = "disc1.ded",
-            Target = target,
-            Payload = new DedExportRequest
+            Database = source,
+            VolumeIds = [3],
+            Title = "Only Disc 1",
+            Options = new DedTransferOptions
             {
-                Database = source,
-                VolumeIds = [3],
-                Title = "Only Disc 1",
-                Options = new DedTransferOptions
-                {
-                    IncludeContents = false,
-                    IncludeThumbnails = false,
-                    IncludeGeneratedDescriptions = false
-                }
+                IncludeContents = false,
+                IncludeThumbnails = false,
+                IncludeGeneratedDescriptions = false
             }
         });
-
-        Assert.True(result.Success, result.Error);
         target.Position = 0;
         var reread = DedReader.Read(target);
         Assert.Equal("Only Disc 1", reread.Title);
@@ -198,22 +189,13 @@ public sealed class DedTransferTests
             Name = DedText.FromAnsi("First")
         });
 
-        var plugin = new DedPlugin();
         using var target = new MemoryStream();
-        var result = await plugin.WriteAsync(new FileFormatWriteRequest
+        await DedPlugin.WritePayloadAsync(target, "appended.ded", new DedExportRequest
         {
-            FormatId = "disk-explorer-ded",
-            FileName = "appended.ded",
-            Target = target,
-            Payload = new DedExportRequest
-            {
-                Database = source,
-                VolumeIds = [7],
-                ExistingDatabase = existing
-            }
+            Database = source,
+            VolumeIds = [7],
+            ExistingDatabase = existing
         });
-
-        Assert.True(result.Success, result.Error);
         target.Position = 0;
         var reread = DedReader.Read(target);
         Assert.Equal(3, reread.Objects.Count);

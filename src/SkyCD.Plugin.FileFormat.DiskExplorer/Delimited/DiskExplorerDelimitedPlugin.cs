@@ -1,3 +1,7 @@
+using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
+using SkyCD.SDK.Capabilities.Catalog;
+using System.Runtime.CompilerServices;
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Threading;
@@ -15,7 +19,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Delimited;
 /// dialects are rejected with actionable diagnostics instead of being
 /// guessed; unknown columns import as extension metadata.
 /// </summary>
-public sealed class DiskExplorerDelimitedPlugin : IFileFormatPluginCapability, IContentAwareFileFormatCapability, IDataLossAwareFileFormatCapability
+public sealed class DiskExplorerDelimitedPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
 {
     public FileFormatDescriptor SupportedFormat =>
         new(
@@ -26,12 +30,9 @@ public sealed class DiskExplorerDelimitedPlugin : IFileFormatPluginCapability, I
             CanRead: true,
             CanWrite: true);
 
-    public bool PreservesCatalogScope => false;
-
-    public FileFormatDataLossAssessment AssessDataLoss(FileFormatDataLossRequest request) =>
-        new(FileFormatDataLossAssessmentBuilder.AssessEntries(request,
-            FileFormatEntryFieldSupport.ParentId | FileFormatEntryFieldSupport.Kind |
-            FileFormatEntryFieldSupport.Size | FileFormatEntryFieldSupport.Properties));
+    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
+        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
+        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer
@@ -62,84 +63,64 @@ public sealed class DiskExplorerDelimitedPlugin : IFileFormatPluginCapability, I
         }
     }
 
-    public async Task<FileFormatReadResult> ReadAsync(
-        FileFormatReadRequest request,
-        CancellationToken cancellationToken = default)
+    public FileReadResult ReadAsync(string sourcePath, CancellationToken cancellationToken = default)
     {
-        try
+        var metadata = new Dictionary<string, object?>(StringComparer.Ordinal);
+        return new FileReadResult(ReadRecordsAsync(sourcePath, metadata, cancellationToken), metadata);
+    }
+
+    private static async IAsyncEnumerable<CatalogRecord> ReadRecordsAsync(
+        string sourcePath, Dictionary<string, object?> metadata, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var document = await ReadDocumentAsync(sourcePath, cancellationToken);
+        metadata["importSummary"] = document.Summary;
+        foreach (var row in document.Rows)
         {
-            var initialPosition = request.Source.CanSeek ? request.Source.Position : -1;
-            try
-            {
-                if (request.Source.CanSeek && !DiskExplorerDelimitedRecognizer.IsDiskExplorerDelimited(request.Source))
-                {
-                    throw new Exceptions.DiskExplorerDelimitedSignatureMismatchException();
-                }
-            }
-            finally
-            {
-                if (initialPosition >= 0 && request.Source.CanSeek)
-                {
-                    request.Source.Position = initialPosition;
-                }
-            }
-
-            request.Progress?.Report(10);
-            var import = await Task.Run(
-                () => DiskExplorerDelimitedParser.Parse(request.Source, request.FileName, cancellationToken),
-                cancellationToken);
-            request.Progress?.Report(50);
-
-            var document = DiskExplorerHierarchyBuilder.Compose(import.Result);
-            if (import.IsPartial)
-            {
-                document.Summary.Notes.Add(
-                    "Import is partial: entries without explicit path evidence were attached flat under their volume.");
-            }
-
-            request.Progress?.Report(100);
-
-            return new FileFormatReadResult
-            {
-                Success = true,
-                Payload = document
-            };
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new FileFormatReadResult
-            {
-                Success = false,
-                Error = exception.Message
-            };
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return DiskExplorerRecordProjection.FromRow(row);
         }
     }
 
-    public async Task<FileFormatWriteResult> WriteAsync(
-        FileFormatWriteRequest request,
-        CancellationToken cancellationToken = default)
+    internal static async Task<DiskExplorerReportDocument> ReadDocumentAsync(
+        string sourcePath, CancellationToken cancellationToken = default)
     {
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = File.OpenRead(sourcePath);
+        if (!DiskExplorerDelimitedRecognizer.IsDiskExplorerDelimited(stream))
+            throw new Exceptions.DiskExplorerDelimitedSignatureMismatchException();
+
+        stream.Position = 0;
+        var import = await Task.Run(
+            () => DiskExplorerDelimitedParser.Parse(stream, Path.GetFileName(sourcePath), cancellationToken),
+            cancellationToken);
+        var document = DiskExplorerHierarchyBuilder.Compose(import.Result);
+        if (import.IsPartial)
         {
-            await DiskExplorerDelimitedExporter.ExportAsync(
-                request.Target, request.FileName, request.Payload, request.Progress, cancellationToken);
-            return new FileFormatWriteResult { Success = true };
+            document.Summary.Notes.Add(
+                "Import is partial: entries without explicit path evidence were attached flat under their volume.");
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new FileFormatWriteResult
-            {
-                Success = false,
-                Error = exception.Message
-            };
-        }
+
+        return document;
     }
+
+    public async Task<long> WriteAsync(string destinationPath, IAsyncEnumerable<CatalogRecord> records,
+        IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
+    {
+        var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var request = new Models.DiskExplorerDelimitedExportRequest
+        {
+            Rows = rows,
+            Separator = string.Equals(Path.GetExtension(destinationPath), ".tsv", StringComparison.OrdinalIgnoreCase)
+                ? '\t' : ','
+        };
+        await WritePayloadAsync(stream, Path.GetFileName(destinationPath), request, cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+        return stream.Length;
+    }
+
+    internal static Task WritePayloadAsync(Stream stream, string fileName, object payload,
+        CancellationToken cancellationToken = default) =>
+        DiskExplorerDelimitedExporter.ExportAsync(stream, fileName, payload, null, cancellationToken);
 }

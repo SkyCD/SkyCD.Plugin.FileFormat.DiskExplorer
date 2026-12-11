@@ -19,9 +19,8 @@ public sealed class DiskExplorerHtmlRoundTripTests
     public async Task CompleteReportPreservesInlineTimestampsAndReportsUnavailableThumbnails(bool preserveSourceBundle)
     {
         using var workspace = new TestWorkspace();
-        var plugin = new DiskExplorerHtmlPlugin();
         var inputPath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Html", "complete", "index.html");
-        var original = await ReadReportAsync(plugin, inputPath);
+        var original = await DiskExplorerHtmlPlugin.ReadDocumentAsync(inputPath);
         var originalVolume = Properties(original, "volume:Backup 2024");
         Assert.Equal("true", originalVolume["HasThumbnail"]);
         Assert.Equal("index/thumbs/t0000.png", originalVolume["ThumbnailFile"]);
@@ -29,17 +28,11 @@ public sealed class DiskExplorerHtmlRoundTripTests
         var outputPath = workspace.GetPath("catalog.html");
         await using (var output = File.Create(outputPath))
         {
-            var result = await plugin.WriteAsync(new FileFormatWriteRequest
-            {
-                Target = output,
-                FileName = "catalog.html",
-                FormatId = plugin.SupportedFormat.FormatId,
-                Payload = preserveSourceBundle ? original : original.Rows
-            });
-            Assert.True(result.Success, result.Error);
+            await DiskExplorerHtmlPlugin.WritePayloadAsync(output, "catalog.html",
+                preserveSourceBundle ? original : original.Rows);
         }
 
-        var reopened = await ReadReportAsync(plugin, outputPath);
+        var reopened = await DiskExplorerHtmlPlugin.ReadDocumentAsync(outputPath);
         Assert.Equal(original.Select(row => (string)row["id"]!).Order(),
             reopened.Select(row => (string)row["id"]!).Order());
         var readme = Properties(reopened, "file:Backup 2024/readme.txt");
@@ -64,19 +57,6 @@ public sealed class DiskExplorerHtmlRoundTripTests
             Assert.Equal("Thumbnail omitted for 'Backup 2024'.",
                 Assert.Single(reopened.Summary.Notes, note => note.Contains("Thumbnail omitted", StringComparison.Ordinal)));
         }
-    }
-
-    private static async Task<DiskExplorerHtmlReportDocument> ReadReportAsync(DiskExplorerHtmlPlugin plugin, string path)
-    {
-        await using var source = File.OpenRead(path);
-        var result = await plugin.ReadAsync(new FileFormatReadRequest
-        {
-            Source = source,
-            SourcePath = path,
-            FormatId = plugin.SupportedFormat.FormatId
-        });
-        Assert.True(result.Success, result.Error);
-        return Assert.IsType<DiskExplorerHtmlReportDocument>(result.Payload);
     }
 
     private static Dictionary<string, object?> Properties(DiskExplorerHtmlReportDocument document, string id) =>

@@ -1,3 +1,6 @@
+using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
+using SkyCD.SDK.Capabilities.Catalog;
+using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,7 +23,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Ded;
 /// writes emit a deterministic DEDB v0x102 container; unknown records, flags,
 /// extensions, and payloads are preserved.
 /// </summary>
-public sealed class DedPlugin : IFileFormatPluginCapability, IContentAwareFileFormatCapability, IDataLossAwareFileFormatCapability
+public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
 {
     public FileFormatDescriptor SupportedFormat =>
         new(
@@ -31,12 +34,9 @@ public sealed class DedPlugin : IFileFormatPluginCapability, IContentAwareFileFo
             CanRead: true,
             CanWrite: true);
 
-    public bool PreservesCatalogScope => false;
-
-    public FileFormatDataLossAssessment AssessDataLoss(FileFormatDataLossRequest request) =>
-        new(FileFormatDataLossAssessmentBuilder.AssessEntries(request,
-            FileFormatEntryFieldSupport.ParentId | FileFormatEntryFieldSupport.Kind |
-            FileFormatEntryFieldSupport.Size | FileFormatEntryFieldSupport.Properties));
+    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
+        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
+        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
 
     /// <summary>
     /// Claims a stream only when the file name carries the <c>.ded</c>
@@ -59,70 +59,52 @@ public sealed class DedPlugin : IFileFormatPluginCapability, IContentAwareFileFo
         return DedRecognizer.IsDiskExplorerDatabase(stream);
     }
 
-    public async Task<FileFormatReadResult> ReadAsync(
-        FileFormatReadRequest request,
-        CancellationToken cancellationToken = default)
+    public FileReadResult ReadAsync(string sourcePath, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            request.Progress?.Report(10);
-            var database = await Task.Run(
-                () => DedReader.Read(request.Source, options: null, cancellationToken: cancellationToken),
-                cancellationToken);
-            request.Progress?.Report(70);
+        var metadata = new Dictionary<string, object?>(StringComparer.Ordinal);
+        return new FileReadResult(ReadRecordsAsync(sourcePath, metadata, cancellationToken), metadata);
+    }
 
-            var document = DedCatalogMapper.BuildRows(
-                database,
-                request.FileName ?? request.SourcePath);
-            request.Progress?.Report(100);
-
-            return new FileFormatReadResult
-            {
-                Success = true,
-                Payload = document
-            };
-        }
-        catch (OperationCanceledException)
+    private static async IAsyncEnumerable<CatalogRecord> ReadRecordsAsync(
+        string sourcePath, Dictionary<string, object?> metadata, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var document = await ReadDocumentAsync(sourcePath, cancellationToken);
+        metadata["importSummary"] = document.Summary;
+        foreach (var row in document.Rows)
         {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new FileFormatReadResult
-            {
-                Success = false,
-                Error = exception.Message
-            };
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return DiskExplorerRecordProjection.FromRow(row);
         }
     }
 
-    public async Task<FileFormatWriteResult> WriteAsync(
-        FileFormatWriteRequest request,
+    internal static async Task<DedReportDocument> ReadDocumentAsync(
+        string sourcePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = File.OpenRead(sourcePath);
+        var database = await Task.Run(
+            () => DedReader.Read(stream, options: null, cancellationToken: cancellationToken),
+            cancellationToken);
+        return DedCatalogMapper.BuildRows(database, Path.GetFileName(sourcePath));
+    }
+
+    public async Task<long> WriteAsync(string destinationPath, IAsyncEnumerable<CatalogRecord> records,
+        IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
+    {
+        var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await WritePayloadAsync(stream, Path.GetFileName(destinationPath), rows, cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+        return stream.Length;
+    }
+
+    internal static Task WritePayloadAsync(Stream stream, string fileName, object payload,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var database = ResolveDatabase(request.Payload, request.FileName);
-            request.Progress?.Report(20);
-            await Task.Run(
-                () => DedWriter.Write(request.Target, database, cancellationToken),
-                cancellationToken);
-            request.Progress?.Report(100);
-
-            return new FileFormatWriteResult { Success = true };
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new FileFormatWriteResult
-            {
-                Success = false,
-                Error = exception.Message
-            };
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        var database = ResolveDatabase(payload, fileName);
+        return Task.Run(() => DedWriter.Write(stream, database, cancellationToken), cancellationToken);
     }
 
     private static DedDatabase ResolveDatabase(object? payload, string? fileName)
