@@ -97,10 +97,10 @@ public static class DiskExplorerExporter
                         property => property.Name,
                         property => ReadJsonValue(property.Value),
                         StringComparer.OrdinalIgnoreCase)
-                    : throw new DiskExplorerMalformedDocumentException("JSON array items must be objects."));
+                    : throw new DiskExplorerInvalidJsonRowException());
         }
 
-        throw new DiskExplorerMalformedDocumentException("Export payload must be catalog rows or a JSON array of objects.");
+        throw new DiskExplorerUnsupportedWritePayloadException();
     }
 
     private static object? ReadJsonValue(System.Text.Json.JsonElement element) => element.ValueKind switch

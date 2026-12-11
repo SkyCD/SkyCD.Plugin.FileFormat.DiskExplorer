@@ -22,7 +22,7 @@ public sealed class DedValidationTests
     [Fact]
     public void TruncatedHeader_FailsTyped()
     {
-        Assert.Throws<DedCorruptException>(() => Read(new byte[10]));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(new byte[10]));
     }
 
     [Fact]
@@ -30,7 +30,7 @@ public sealed class DedValidationTests
     {
         var bytes = SampleBytes();
         bytes[0] = (byte)'X';
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class DedValidationTests
     {
         var bytes = SampleBytes();
         DedTestData.WriteUInt32(bytes, 0x08, 100_000);
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class DedValidationTests
     {
         var bytes = SampleBytes();
         DedTestData.WriteUInt32(bytes, 0x0C, 1);
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class DedValidationTests
     {
         var bytes = SampleBytes();
         DedTestData.WriteUInt32(bytes, DedFormat.HeaderSize, (uint)bytes.Length + 32);
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class DedValidationTests
             [DedRecordSerializer.Serialize(first), DedRecordSerializer.Serialize(second)],
             2);
 
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class DedValidationTests
             [DedRecordSerializer.Serialize(first), DedRecordSerializer.Serialize(second)],
             2);
 
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class DedValidationTests
         var item = new DedCatalogObject { Kind = DedObjectKind.Folder, ObjectId = 1, Name = DedText.FromAnsi("A") };
         item.ChildIds.Add(99);
         var bytes = DedTestData.BuildContainer([DedRecordSerializer.Serialize(item)], 1);
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed class DedValidationTests
         var record = DedRecordSerializer.Serialize(item);
         DedTestData.WriteUInt32(record, record.Length - 12, 1000);
         var bytes = DedTestData.BuildContainer([record], 1);
-        Assert.Throws<DedCorruptException>(() => Read(bytes));
+        Assert.ThrowsAny<DedCorruptException>(() => Read(bytes));
     }
 
     [Fact]

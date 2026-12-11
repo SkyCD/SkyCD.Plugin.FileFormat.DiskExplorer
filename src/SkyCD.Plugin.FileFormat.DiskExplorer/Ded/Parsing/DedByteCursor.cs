@@ -46,7 +46,7 @@ internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
     {
         if (count < 0)
         {
-            throw new DedCorruptException($"{field} has a negative length.");
+            throw new DedNegativeFieldLengthException(field);
         }
 
         Require(count, field);
@@ -61,7 +61,7 @@ internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
         var count = ReadUInt32(field);
         if ((ulong)count * (ulong)minimumEntrySize > (ulong)Remaining)
         {
-            throw new DedCorruptException($"{field} of {count} entries exceeds the record bounds.");
+            throw new DedFieldEntryCountOutOfRangeException(field, count);
         }
 
         if (count > (uint)limit)
@@ -82,7 +82,7 @@ internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
 
         if (length > (uint)Remaining)
         {
-            throw new DedCorruptException($"{field} of {length} bytes exceeds the record bounds.");
+            throw new DedFieldByteCountOutOfRangeException(field, length);
         }
 
         return (int)length;
@@ -96,7 +96,7 @@ internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
     {
         if (!IsComplete)
         {
-            throw new DedCorruptException($"object record has {Remaining} unexpected trailing bytes.");
+            throw new DedUnexpectedObjectBytesException(Remaining);
         }
     }
 
@@ -104,7 +104,7 @@ internal sealed class DedByteCursor(byte[] buffer, DedReadOptions options)
     {
         if (count > Remaining)
         {
-            throw new DedCorruptException($"{field} extends beyond the object record.");
+            throw new DedFieldOutsideRecordException(field);
         }
     }
 }

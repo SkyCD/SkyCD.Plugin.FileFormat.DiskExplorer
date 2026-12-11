@@ -43,7 +43,7 @@ public static class DedTextCodec
         {
             DedStringEncoding.Windows1252 => EncodeWindows1252(text.Value, field),
             DedStringEncoding.Utf8 => EncodeUtf8(text.Value, field),
-            _ => throw new DedCorruptException($"text field '{field}' declares an unknown encoding.")
+            _ => throw new DedUnknownTextEncodingException(field)
         };
     }
 
@@ -54,7 +54,7 @@ public static class DedTextCodec
         {
             0 => new DedText(DecodeWindows1252(bytes, field), DedStringEncoding.Windows1252),
             1 => new DedText(DecodeUtf8(bytes, field), DedStringEncoding.Utf8),
-            _ => throw new DedCorruptException($"text field '{field}' declares an unknown encoding.")
+            _ => throw new DedUnknownTextEncodingException(field)
         };
     }
 
@@ -64,13 +64,12 @@ public static class DedTextCodec
         var bytes = EncodeWindows1252(title, "title");
         if (bytes.Length >= DedFormat.TitleSize)
         {
-            throw new DedModelException(
-                $"title exceeds {DedFormat.TitleSize - 1} Windows-1252 bytes.");
+            throw new DedTitleLengthLimitException(DedFormat.TitleSize - 1);
         }
 
         if (Array.IndexOf(bytes, (byte)0) >= 0)
         {
-            throw new DedModelException("title contains an embedded NUL character.");
+            throw new DedEmbeddedTitleNulException();
         }
 
         var field = new byte[DedFormat.TitleSize];

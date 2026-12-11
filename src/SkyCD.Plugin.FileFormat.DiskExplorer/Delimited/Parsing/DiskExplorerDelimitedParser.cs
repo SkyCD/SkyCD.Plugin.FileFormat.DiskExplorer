@@ -67,8 +67,7 @@ public static class DiskExplorerDelimitedParser
         {
             if (rowsRead >= MaxRows)
             {
-                throw new DiskExplorerDelimitedMalformedException(
-                    $"report exceeds the maximum supported row count of {MaxRows}.");
+                throw new DiskExplorerDelimitedRowLimitException(MaxRows);
             }
 
             rowsRead++;
@@ -80,8 +79,7 @@ public static class DiskExplorerDelimitedParser
             var fields = SplitRow(line, rowNumber);
             if (fields.Count != header.Columns.Count)
             {
-                throw new DiskExplorerDelimitedMalformedException(
-                    $"row {rowNumber} has {fields.Count} fields, expected {header.Columns.Count}.");
+                throw new DiskExplorerDelimitedUnexpectedFieldCountException(rowNumber, fields.Count, header.Columns.Count);
             }
 
             records.Add(MapRow(fields, header, unsupportedFields, unsupportedSeen));
@@ -123,8 +121,7 @@ public static class DiskExplorerDelimitedParser
     {
         if (!source.CanSeek)
         {
-            throw new DiskExplorerDelimitedMalformedException(
-                "source stream must be seekable for encoding detection.");
+            throw new DiskExplorerDelimitedNonSeekableSourceException();
         }
 
         var position = source.Position;
@@ -151,8 +148,7 @@ public static class DiskExplorerDelimitedParser
             if (read >= 2
                 && ((preamble[0] == 0xFF && preamble[1] == 0xFE) || (preamble[0] == 0xFE && preamble[1] == 0xFF)))
             {
-                throw new DiskExplorerDelimitedMalformedException(
-                    "UTF-16 input is not supported; save the export as UTF-8 (BOM optional) or Windows-1252.");
+                throw new DiskExplorerDelimitedUnsupportedUtf16Exception();
             }
 
             if (IsValidUtf8(source))
@@ -212,7 +208,7 @@ public static class DiskExplorerDelimitedParser
             var candidate = reader.ReadLine();
             if (candidate is null)
             {
-                throw new DiskExplorerDelimitedMalformedException("input is empty.");
+                throw new DiskExplorerDelimitedEmptyInputException();
             }
 
             rowNumber++;
@@ -250,9 +246,7 @@ public static class DiskExplorerDelimitedParser
 
         if (wins.Count == 0)
         {
-            throw new DiskExplorerDelimitedAmbiguousException(
-                "no header row with recognized column labels found for separators comma, tab, semicolon, or pipe. " +
-                "Expected labels such as NAME, SIZE, DATE, TIME, TYPE, DESC, PATH, VOLUME, ITEMTYPE.");
+            throw new DiskExplorerDelimitedMissingHeaderException();
         }
 
         var best = wins[0];
@@ -280,8 +274,7 @@ public static class DiskExplorerDelimitedParser
             var hinted = ApplyExtensionHint(wins, fileNameHint);
             if (hinted is null)
             {
-                throw new DiskExplorerDelimitedAmbiguousException(
-                    "several separators fit the header; save with .tsv for tab or .csv for comma, or use an unambiguous dialect.");
+                throw new DiskExplorerDelimitedAmbiguousSeparatorException();
             }
 
             best = hinted.Value;
@@ -417,8 +410,7 @@ public static class DiskExplorerDelimitedParser
             {
                 if (rowChars >= MaxRowChars)
                 {
-                    throw new DiskExplorerDelimitedMalformedException(
-                        $"row {startRow} exceeds the maximum supported length of {MaxRowChars} characters.");
+                    throw new DiskExplorerDelimitedRowLengthLimitException(startRow, MaxRowChars);
                 }
 
                 var ch = line[i];
@@ -469,7 +461,7 @@ public static class DiskExplorerDelimitedParser
             return null;
         }
 
-        throw new DiskExplorerDelimitedMalformedException($"row {startRow} has an unterminated quoted field.");
+        throw new DiskExplorerDelimitedUnterminatedQuoteException(startRow);
     }
 
     private static List<string> SplitRow(string logicalRow, long rowNumber)
@@ -489,8 +481,7 @@ public static class DiskExplorerDelimitedParser
 
             if (fieldChars >= MaxFieldChars)
             {
-                throw new DiskExplorerDelimitedMalformedException(
-                    $"row {rowNumber} field exceeds the maximum supported length of {MaxFieldChars} characters.");
+                throw new DiskExplorerDelimitedFieldLengthLimitException(rowNumber, MaxFieldChars);
             }
 
             builder.Append(ch);

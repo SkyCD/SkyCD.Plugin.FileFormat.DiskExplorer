@@ -182,8 +182,8 @@ public sealed class DedTransferTests
     public void SelectVolumes_RejectsNonVolumeSelection()
     {
         var source = DedTestData.BuildSampleDatabase();
-        Assert.Throws<DedTransferException>(() => DedVolumeTransfer.SelectVolumes(source, [6]));
-        Assert.Throws<DedTransferException>(() => DedVolumeTransfer.SelectVolumes(source, [404]));
+        Assert.ThrowsAny<DedTransferException>(() => DedVolumeTransfer.SelectVolumes(source, [6]));
+        Assert.ThrowsAny<DedTransferException>(() => DedVolumeTransfer.SelectVolumes(source, [404]));
     }
 
     [Fact]
