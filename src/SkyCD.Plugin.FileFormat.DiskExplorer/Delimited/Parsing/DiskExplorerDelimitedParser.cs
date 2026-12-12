@@ -589,6 +589,16 @@ public static class DiskExplorerDelimitedParser
             relativePath = string.IsNullOrWhiteSpace(relativePath) ? clean : relativePath + "/" + clean;
         }
 
+        if (path is null && fullPath is not null &&
+            kind is not (DiskExplorerElementKind.Volume or DiskExplorerElementKind.Folder or DiskExplorerElementKind.CategoryFolder) &&
+            !string.IsNullOrWhiteSpace(relativePath))
+        {
+            var slash = relativePath.LastIndexOf('/');
+            if (!mapped.ContainsKey(DiskExplorerField.Name))
+                mapped[DiskExplorerField.Name] = slash < 0 ? relativePath : relativePath[(slash + 1)..];
+            relativePath = slash < 0 ? null : relativePath[..slash];
+        }
+
         if (kind == DiskExplorerElementKind.Volume)
         {
             relativePath = null;
@@ -612,6 +622,11 @@ public static class DiskExplorerDelimitedParser
 
             mapped[DiskExplorerField.Name] = folderName;
         }
+        else if (kind is DiskExplorerElementKind.Folder or DiskExplorerElementKind.CategoryFolder
+            && string.IsNullOrWhiteSpace(relativePath) && mapped.TryGetValue(DiskExplorerField.Name, out var rootFolderName))
+        {
+            relativePath = rootFolderName;
+        }
         else if (!mapped.ContainsKey(DiskExplorerField.Name) && !string.IsNullOrWhiteSpace(relativePath))
         {
             var slash = relativePath!.LastIndexOf('/');
@@ -625,7 +640,7 @@ public static class DiskExplorerDelimitedParser
     {
         var slash = path.LastIndexOf('/');
         var last = slash < 0 ? path : path[(slash + 1)..];
-        return last.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase);
+        return last.Equals(name.Trim(), StringComparison.Ordinal);
     }
 
     private static string? NormalizePath(string value)
@@ -650,11 +665,11 @@ public static class DiskExplorerDelimitedParser
         if (!string.IsNullOrWhiteSpace(volume))
         {
             var prefix = volume!.Replace('\\', '/').Trim('/');
-            if (normalized.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase))
+            if (normalized.StartsWith(prefix + "/", StringComparison.Ordinal))
             {
                 normalized = normalized[prefix.Length..].Trim('/');
             }
-            else if (normalized.Equals(prefix, StringComparison.OrdinalIgnoreCase))
+            else if (normalized.Equals(prefix, StringComparison.Ordinal))
             {
                 return null;
             }
@@ -665,7 +680,7 @@ public static class DiskExplorerDelimitedParser
 
     private static int SynthesizeMissingHierarchy(List<RowRecord> records)
     {
-        var volumes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var volumes = new HashSet<string>(StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in records)
         {
@@ -675,17 +690,23 @@ public static class DiskExplorerDelimitedParser
             }
 
             if (record.Kind is DiskExplorerElementKind.Folder or DiskExplorerElementKind.CategoryFolder
-                && record.Volume is not null && record.RelativePath is not null)
+                && record.RelativePath is not null)
             {
-                folders.Add($"{record.Volume}\0{record.RelativePath}");
+                folders.Add($"{record.Volume ?? string.Empty}\0{record.RelativePath}");
             }
         }
 
         var synthetics = new List<RowRecord>();
         foreach (var record in records)
         {
-            if (string.IsNullOrWhiteSpace(record.Volume) || record.Kind == DiskExplorerElementKind.Volume)
+            if (record.Kind == DiskExplorerElementKind.Volume)
             {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(record.Volume))
+            {
+                AddAncestorFolders(synthetics, folders, record);
                 continue;
             }
 
@@ -716,7 +737,7 @@ public static class DiskExplorerDelimitedParser
     private static void AddAncestorFolders(
         List<RowRecord> synthetics, HashSet<string> folders, RowRecord record)
     {
-        if (record.Volume is null || record.RelativePath is null)
+        if (record.RelativePath is null)
         {
             return;
         }
@@ -735,7 +756,7 @@ public static class DiskExplorerDelimitedParser
 
             prefix.Append(segments[i]);
             var ancestor = prefix.ToString();
-            if (!folders.Add($"{record.Volume}\0{ancestor}"))
+            if (!folders.Add($"{record.Volume ?? string.Empty}\0{ancestor}"))
             {
                 continue;
             }
@@ -756,7 +777,7 @@ public static class DiskExplorerDelimitedParser
 
     private static bool ResolveParents(List<RowRecord> records, int syntheticCount)
     {
-        var volumes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var volumes = new Dictionary<string, int>(StringComparer.Ordinal);
         var folders = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < records.Count; i++)
         {
@@ -767,9 +788,9 @@ public static class DiskExplorerDelimitedParser
             }
 
             if (record.Kind is DiskExplorerElementKind.Folder or DiskExplorerElementKind.CategoryFolder
-                && record.Volume is not null && record.RelativePath is not null)
+                && record.RelativePath is not null)
             {
-                folders.TryAdd($"{record.Volume}\0{record.RelativePath}", i);
+                folders.TryAdd($"{record.Volume ?? string.Empty}\0{record.RelativePath}", i);
             }
         }
 
@@ -784,7 +805,7 @@ public static class DiskExplorerDelimitedParser
             }
 
             var parent = -1;
-            if (record.Volume is not null && record.RelativePath is not null)
+            if (record.RelativePath is not null)
             {
                 // Files live inside their relative path; folders live at it.
                 string parentPath;
@@ -800,14 +821,14 @@ public static class DiskExplorerDelimitedParser
 
                 if (parentPath.Length == 0)
                 {
-                    if (!volumes.TryGetValue(record.Volume, out parent))
+                    if (record.Volume is null || !volumes.TryGetValue(record.Volume, out parent))
                     {
                         parent = -1;
                     }
                 }
-                else if (!folders.TryGetValue($"{record.Volume}\0{parentPath}", out parent))
+                else if (!folders.TryGetValue($"{record.Volume ?? string.Empty}\0{parentPath}", out parent))
                 {
-                    if (!volumes.TryGetValue(record.Volume, out parent))
+                    if (record.Volume is null || !volumes.TryGetValue(record.Volume, out parent))
                     {
                         parent = -1;
                     }
@@ -823,7 +844,11 @@ public static class DiskExplorerDelimitedParser
                 parent = -1;
             }
 
-            if (parent < 0 || parent < syntheticCount)
+            var expectsParent = !string.IsNullOrWhiteSpace(record.Volume) ||
+                (record.RelativePath is { Length: > 0 } relativePath &&
+                 (record.Kind is not (DiskExplorerElementKind.Folder or DiskExplorerElementKind.CategoryFolder) ||
+                  relativePath.Contains('/')));
+            if ((parent < 0 && expectsParent) || (parent >= 0 && parent < syntheticCount))
             {
                 partial = true;
             }

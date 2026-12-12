@@ -61,7 +61,7 @@ public static class DiskExplorerHierarchyBuilder
                 case DiskExplorerElementKind.CategoryFolder:
                 case DiskExplorerElementKind.Folder:
                     {
-                        var (volumeKey, parentId) = ResolveAncestry(item, parentInfo, nodesById, nodes, parseResult, summary);
+                        var (volumeKey, parentId) = ResolveAncestry(parentInfo);
                         var relativePath = string.IsNullOrEmpty(parentInfo?.FolderPath)
                             ? name
                             : $"{parentInfo.FolderPath}/{name}";
@@ -81,7 +81,7 @@ public static class DiskExplorerHierarchyBuilder
 
                 default:
                     {
-                        var (volumeKey, parentId) = ResolveAncestry(item, parentInfo, nodesById, nodes, parseResult, summary);
+                        var (volumeKey, parentId) = ResolveAncestry(parentInfo);
                         var fileId = !string.IsNullOrEmpty(parentInfo?.FolderPath)
                             ? $"file:{volumeKey}/{parentInfo.FolderPath}/{name}"
                             : $"file:{volumeKey}/{name}";
@@ -111,32 +111,8 @@ public static class DiskExplorerHierarchyBuilder
         return new DiskExplorerReportDocument(nodes, summary);
     }
 
-    private static (string VolumeKey, string? ParentId) ResolveAncestry(
-        DiskExplorerItem item,
-        ItemNodeInfo? parentInfo,
-        Dictionary<string, Dictionary<string, object?>> nodesById,
-        List<Dictionary<string, object?>> nodes,
-        DiskExplorerParseResult parseResult,
-        DiskExplorerImportSummary summary)
-    {
-        if (parentInfo is not null)
-        {
-            return (parentInfo.VolumeKey, parentInfo.Id);
-        }
-
-        const string volumeKey = "Disk Explorer Report";
-        var volumeId = $"volume:{volumeKey}";
-        if (!nodesById.TryGetValue(volumeId, out _))
-        {
-            var mediaNode = CreateEntryNode(volumeId, null, "media", volumeKey, item, parseResult);
-            nodesById[volumeId] = mediaNode;
-            nodes.Add(mediaNode);
-            summary.Volumes++;
-            summary.Notes.Add("Entries without a volume were attached to a synthesized volume.");
-        }
-
-        return (volumeKey, volumeId);
-    }
+    private static (string VolumeKey, string? ParentId) ResolveAncestry(ItemNodeInfo? parentInfo) =>
+        (parentInfo?.VolumeKey ?? "Disk Explorer Report", parentInfo?.Id);
 
     private static string ResolveEntryName(DiskExplorerItem item, int index)
     {
