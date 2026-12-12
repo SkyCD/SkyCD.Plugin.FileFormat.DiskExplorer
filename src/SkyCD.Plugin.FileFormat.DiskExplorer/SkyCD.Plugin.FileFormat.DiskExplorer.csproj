@@ -19,7 +19,7 @@
         <AssemblyTitle>Disk Explorer Professional</AssemblyTitle>
     </PropertyGroup>
     <PropertyGroup>
-        <Version>0.1.3</Version>
+        <Version>0.1.4</Version>
         <PackageId>SkyCD.Plugin.FileFormat.DiskExplorer</PackageId>
         <Description>Import native Disk Explorer Professional catalogs and supported report exports. Save XML reports.</Description>
         <PackageReadmeFile>README.md</PackageReadmeFile>
