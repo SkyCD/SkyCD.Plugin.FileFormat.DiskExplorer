@@ -640,7 +640,7 @@ public static class DiskExplorerDelimitedParser
     {
         var slash = path.LastIndexOf('/');
         var last = slash < 0 ? path : path[(slash + 1)..];
-        return last.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase);
+        return last.Equals(name.Trim(), StringComparison.Ordinal);
     }
 
     private static string? NormalizePath(string value)
@@ -665,11 +665,11 @@ public static class DiskExplorerDelimitedParser
         if (!string.IsNullOrWhiteSpace(volume))
         {
             var prefix = volume!.Replace('\\', '/').Trim('/');
-            if (normalized.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase))
+            if (normalized.StartsWith(prefix + "/", StringComparison.Ordinal))
             {
                 normalized = normalized[prefix.Length..].Trim('/');
             }
-            else if (normalized.Equals(prefix, StringComparison.OrdinalIgnoreCase))
+            else if (normalized.Equals(prefix, StringComparison.Ordinal))
             {
                 return null;
             }
@@ -680,7 +680,7 @@ public static class DiskExplorerDelimitedParser
 
     private static int SynthesizeMissingHierarchy(List<RowRecord> records)
     {
-        var volumes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var volumes = new HashSet<string>(StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in records)
         {
@@ -777,7 +777,7 @@ public static class DiskExplorerDelimitedParser
 
     private static bool ResolveParents(List<RowRecord> records, int syntheticCount)
     {
-        var volumes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var volumes = new Dictionary<string, int>(StringComparer.Ordinal);
         var folders = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < records.Count; i++)
         {

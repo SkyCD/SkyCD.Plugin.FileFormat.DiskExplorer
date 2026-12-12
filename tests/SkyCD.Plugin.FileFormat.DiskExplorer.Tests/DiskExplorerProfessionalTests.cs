@@ -227,6 +227,55 @@ public sealed class DiskExplorerProfessionalTests
         Assert.Contains(records, item => item.Name == "inside.txt" && item.ParentId == folder.Id);
     }
 
+    [Theory]
+    [InlineData("case.csv", CatalogRecordKind.Media)]
+    [InlineData("case.tsv", CatalogRecordKind.Media)]
+    [InlineData("case.csv", CatalogRecordKind.Folder)]
+    [InlineData("case.tsv", CatalogRecordKind.Folder)]
+    public async Task DelimitedRoundTripPreservesCaseDistinctRoots(string fileName, CatalogRecordKind rootKind)
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.GetPath(fileName);
+        var plugin = GetPlugin(fileName);
+        CatalogRecord[] input =
+        [
+            new("first", "Library", rootKind),
+            new("second", "LIbrary", rootKind),
+            new("one", "x.txt", CatalogRecordKind.File) { ParentId = "first", Size = 1 },
+            new("two", "x.txt", CatalogRecordKind.File) { ParentId = "second", Size = 2 }
+        ];
+        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, input.ToAsyncEnumerable());
+        var records = await ReadFile(plugin, path).Records.ToListAsync();
+        Assert.Equal(4, records.Count);
+        var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
+        var second = Assert.Single(records, item => item.Name == "LIbrary" && item.ParentId is null);
+        Assert.Equal(rootKind, first.Kind);
+        Assert.Equal(rootKind, second.Kind);
+        Assert.Contains(records, item => item.Name == "x.txt" && item.ParentId == first.Id && item.Size == 1);
+        Assert.Contains(records, item => item.Name == "x.txt" && item.ParentId == second.Id && item.Size == 2);
+    }
+
+    [Theory]
+    [InlineData("nested.csv")]
+    [InlineData("nested.tsv")]
+    public async Task DelimitedRoundTripPreservesNestedFoldersDifferingOnlyByCase(string fileName)
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.GetPath(fileName);
+        var plugin = GetPlugin(fileName);
+        CatalogRecord[] input =
+        [
+            new("first", "Library", CatalogRecordKind.Folder),
+            new("second", "LIbrary", CatalogRecordKind.Folder) { ParentId = "first" },
+            new("file", "x.txt", CatalogRecordKind.File) { ParentId = "second" }
+        ];
+        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, input.ToAsyncEnumerable());
+        var records = await ReadFile(plugin, path).Records.ToListAsync();
+        var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
+        var second = Assert.Single(records, item => item.Name == "LIbrary" && item.ParentId == first.Id);
+        Assert.Contains(records, item => item.Name == "x.txt" && item.ParentId == second.Id);
+    }
+
     private static IFileReader GetPlugin(string name) => Path.GetExtension(name) switch
     {
         ".xml" => new DiskExplorerPlugin(new RecordingTranslationRegistry()),
