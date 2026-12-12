@@ -188,7 +188,7 @@ public static class DiskExplorerDelimitedExporter
             current = parent;
         }
 
-        return current.Name;
+        return current.Kind.Equals("media", StringComparison.OrdinalIgnoreCase) ? current.Name : string.Empty;
     }
 
     private static string RelativePathOf(NodeInfo node, Dictionary<string, NodeInfo> nodes)
@@ -198,7 +198,7 @@ public static class DiskExplorerDelimitedExporter
         var guard = 0;
         while (current.ParentId is not null && nodes.TryGetValue(current.ParentId, out var parent) && guard++ < 10000)
         {
-            if (parent.ParentId is not null)
+            if (!parent.Kind.Equals("media", StringComparison.OrdinalIgnoreCase))
             {
                 segments.Push(parent.Name);
             }

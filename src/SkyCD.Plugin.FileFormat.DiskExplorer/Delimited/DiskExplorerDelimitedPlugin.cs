@@ -97,7 +97,7 @@ public sealed class DiskExplorerDelimitedPlugin : IFileReader, IFileWriter, ICon
         if (import.IsPartial)
         {
             document.Summary.Notes.Add(
-                "Import is partial: entries without explicit path evidence were attached flat under their volume.");
+                "Import is partial: some hierarchy was inferred or lacked explicit parent information.");
         }
 
         return document;
