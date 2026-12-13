@@ -59,6 +59,7 @@ exceptions:
               ded_unexpected_object_bytes_exception: "Kataloge yra netinkamų duomenų."
               ded_unknown_text_encoding_exception: "Kataloge yra netinkamų duomenų."
               ded_unsupported_version_exception: "Šis „Disk Explorer“ katalogo formatas arba funkcija nepalaikoma."
+              ded_unsupported_professional_export_exception: "Šis „Disk Explorer“ katalogo formatas arba funkcija nepalaikoma."
               ded_unsupported_write_payload_exception: "Šis „Disk Explorer“ katalogo formatas arba funkcija nepalaikoma."
           delimited:
             exceptions:

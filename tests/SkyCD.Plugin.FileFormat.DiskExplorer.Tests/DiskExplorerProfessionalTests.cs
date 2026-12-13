@@ -156,6 +156,83 @@ public sealed class DiskExplorerProfessionalTests
             row => Assert.Equal(folder.Id, row.ParentId));
     }
 
+    [Fact]
+    public async Task DedSavePreflightReportsOnlyUnsupportedEntryData()
+    {
+        IFileWriter writer = new DedPlugin();
+        var volume = new CatalogRecord("volume", "Disc", CatalogRecordKind.Media);
+        var file = new CatalogRecord("file", "song.mp3", CatalogRecordKind.File)
+        {
+            ParentId = volume.Id,
+            Size = 24,
+            Properties = new Dictionary<string, object?> { ["Description"] = "Live recording" }
+        };
+
+        Assert.Empty(await writer.AssessDataLossAsync("catalog.ded", new[] { volume, file }.ToAsyncEnumerable()));
+
+        var extraMetadata = file with
+        {
+            Status = "Checked",
+            ContentsState = CatalogRecordContentsState.Incomplete,
+            Properties = new Dictionary<string, object?>(file.Properties)
+            {
+                ["Artist"] = "Quartet",
+                ["DedCreatedFileTime"] = "132676141901234567"
+            }
+        };
+        var looseFile = new CatalogRecord("root", "loose.txt", CatalogRecordKind.File);
+        var loss = await writer.AssessDataLossAsync("catalog.ded",
+            new[] { volume, extraMetadata, looseFile }.ToAsyncEnumerable());
+
+        Assert.True(loss.Count == 5, string.Join(" | ", loss));
+        Assert.All(loss, item => Assert.Equal(FileFormatDataLossCategories.Entries, item.Category));
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.Status && item.Sample == file.Name);
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.ContentsState && item.Sample == file.Name);
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.PropertyKeyPrefix + "Artist"
+            && item.AffectedCount == 1 && item.Sample == file.Name);
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.PropertyKeyPrefix + "DedCreatedFileTime");
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.ParentId && item.Sample == looseFile.Name);
+    }
+
+
+    [Fact]
+    public async Task DedWriterEmitsNativeVolumesAndKeepsRootEntries()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.GetPath("catalog.ded");
+        var plugin = new DedPlugin();
+        CatalogRecord[] input =
+        [
+            new("volume", "Disc", CatalogRecordKind.Media),
+            new("volume-file", "disc.txt", CatalogRecordKind.File) { ParentId = "volume", Size = 24 },
+            new("folder", "Música", CatalogRecordKind.Folder),
+            new("child", "inside.txt", CatalogRecordKind.File) { ParentId = "folder", Size = 1L << 33 },
+            new("file", "root.txt", CatalogRecordKind.File) { Size = 12 }
+        ];
+
+        await plugin.WriteAsync(path, input.ToAsyncEnumerable());
+
+        var bytes = await File.ReadAllBytesAsync(path);
+        var catalogOffset = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0x40));
+        Assert.Equal("CATT", Encoding.ASCII.GetString(bytes, catalogOffset, 4));
+        Assert.Equal(2, BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0x0C)));
+        for (var index = 0; index < 2; index++)
+        {
+            var volumeOffset = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0x50 + index * 4));
+            Assert.Equal("IVED", Encoding.ASCII.GetString(bytes, volumeOffset + 0x1AC, 4));
+        }
+
+        var records = await plugin.ReadAsync(path).Records.ToListAsync();
+        var disc = Assert.Single(records, item => item.Name == "Disc");
+        var catalog = Assert.Single(records, item => item.Name == "catalog");
+        var folder = Assert.Single(records, item => item.Name == "Música");
+        Assert.Equal(catalog.Id, folder.ParentId);
+        Assert.Contains(records, item => item.Name == "disc.txt" && item.ParentId == disc.Id && item.Size == 24);
+        Assert.Contains(records, item => item.Name == "root.txt" && item.ParentId == catalog.Id && item.Size == 12);
+        Assert.Contains(records, item => item.Name == "inside.txt" && item.ParentId == folder.Id && item.Size == 1L << 33);
+    }
+
+
     [Theory]
     [InlineData("roots.xml")]
     [InlineData("roots.csv")]
