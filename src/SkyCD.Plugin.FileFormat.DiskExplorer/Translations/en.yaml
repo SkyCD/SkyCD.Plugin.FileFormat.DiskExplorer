@@ -59,6 +59,7 @@ exceptions:
               ded_unexpected_object_bytes_exception: "The catalog contains invalid data."
               ded_unknown_text_encoding_exception: "The catalog contains invalid data."
               ded_unsupported_version_exception: "This Disk Explorer catalog format or feature is unsupported."
+              ded_unsupported_professional_export_exception: "This Disk Explorer catalog format or feature is unsupported."
               ded_unsupported_write_payload_exception: "This Disk Explorer catalog format or feature is unsupported."
           delimited:
             exceptions:

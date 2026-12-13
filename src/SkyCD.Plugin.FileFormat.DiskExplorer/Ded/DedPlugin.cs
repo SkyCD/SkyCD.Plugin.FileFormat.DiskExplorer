@@ -20,8 +20,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Ded;
 /// <summary>
 /// File format capability for Disk Explorer Professional databases
 /// (<c>.ded</c>). Reads map the typed object graph to host catalog rows and
-/// writes emit a deterministic DEDB v0x102 container; unknown records, flags,
-/// extensions, and payloads are preserved.
+/// writes emit the native Disk Explorer Professional 3 database layout.
 /// </summary>
 public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
 {
@@ -36,7 +35,8 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
 
     public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
         IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
+        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken,
+            assessPropertyLoss: true);
 
     /// <summary>
     /// Claims a stream only when the file name carries the <c>.ded</c>
@@ -93,10 +93,33 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
     {
         var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var stream = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await WritePayloadAsync(stream, Path.GetFileName(destinationPath), rows, cancellationToken);
-        await stream.FlushAsync(cancellationToken);
-        return stream.Length;
+        var database = ResolveDatabase(rows, Path.GetFileName(destinationPath));
+        var target = Path.GetFullPath(destinationPath);
+        var temporary = Path.Combine(Path.GetDirectoryName(target)!, Path.GetRandomFileName());
+        var created = false;
+        try
+        {
+            long length;
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                DedProfessionalWriter.Write(stream, database, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+                length = stream.Length;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, target);
+            created = false;
+            return length;
+        }
+        finally
+        {
+            if (created)
+            {
+                DedWriter.TryDelete(temporary);
+            }
+        }
     }
 
     internal static Task WritePayloadAsync(Stream stream, string fileName, object payload,
