@@ -157,6 +157,45 @@ public sealed class DiskExplorerProfessionalTests
     }
 
     [Fact]
+    public async Task DedSavePreflightReportsOnlyUnsupportedEntryData()
+    {
+        IFileWriter writer = new DedPlugin();
+        var volume = new CatalogRecord("volume", "Disc", CatalogRecordKind.Media);
+        var file = new CatalogRecord("file", "song.mp3", CatalogRecordKind.File)
+        {
+            ParentId = volume.Id,
+            Size = 24,
+            Properties = new Dictionary<string, object?> { ["Description"] = "Live recording" }
+        };
+
+        Assert.Empty(await writer.AssessDataLossAsync("catalog.ded", new[] { volume, file }.ToAsyncEnumerable()));
+
+        var extraMetadata = file with
+        {
+            Status = "Checked",
+            ContentsState = CatalogRecordContentsState.Incomplete,
+            Properties = new Dictionary<string, object?>(file.Properties)
+            {
+                ["Artist"] = "Quartet",
+                ["DedCreatedFileTime"] = "132676141901234567"
+            }
+        };
+        var looseFile = new CatalogRecord("root", "loose.txt", CatalogRecordKind.File);
+        var loss = await writer.AssessDataLossAsync("catalog.ded",
+            new[] { volume, extraMetadata, looseFile }.ToAsyncEnumerable());
+
+        Assert.True(loss.Count == 5, string.Join(" | ", loss));
+        Assert.All(loss, item => Assert.Equal(FileFormatDataLossCategories.Entries, item.Category));
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.Status && item.Sample == file.Name);
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.ContentsState && item.Sample == file.Name);
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.PropertyKeyPrefix + "Artist"
+            && item.AffectedCount == 1 && item.Sample == file.Name);
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.PropertyKeyPrefix + "DedCreatedFileTime");
+        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.ParentId && item.Sample == looseFile.Name);
+    }
+
+
+    [Fact]
     public async Task DedWriterEmitsNativeVolumesAndKeepsRootEntries()
     {
         using var workspace = new TestWorkspace();

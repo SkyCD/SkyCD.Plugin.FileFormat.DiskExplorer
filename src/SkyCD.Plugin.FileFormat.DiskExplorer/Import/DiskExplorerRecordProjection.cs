@@ -53,7 +53,7 @@ internal static class DiskExplorerRecordProjection
     }
 
     public static async Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string formatId, string fileName,
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken, bool assessPropertyLoss = false)
+        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken)
     {
         var entries = await records.Select(static record => new FileFormatDataLossEntry(
             record.Id, record.ParentId, record.Name, record.Kind.ToString(), record.Size, record.Status,
@@ -62,6 +62,6 @@ internal static class DiskExplorerRecordProjection
         return FileFormatDataLossAssessmentBuilder.AssessEntries(
             new FileFormatDataLossRequest(formatId, fileName, entries, [], "en"),
             FileFormatEntryFieldSupport.ParentId | FileFormatEntryFieldSupport.Kind |
-            FileFormatEntryFieldSupport.Size | (assessPropertyLoss ? FileFormatEntryFieldSupport.None : FileFormatEntryFieldSupport.Properties));
+            FileFormatEntryFieldSupport.Size | FileFormatEntryFieldSupport.Properties);
     }
 }

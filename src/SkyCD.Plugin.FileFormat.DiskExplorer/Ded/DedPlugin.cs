@@ -35,8 +35,7 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
 
     public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
         IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken,
-            assessPropertyLoss: true);
+        DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
 
     /// <summary>
     /// Claims a stream only when the file name carries the <c>.ded</c>
