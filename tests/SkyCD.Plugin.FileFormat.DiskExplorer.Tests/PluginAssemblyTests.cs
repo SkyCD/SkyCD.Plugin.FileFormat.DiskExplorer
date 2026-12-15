@@ -18,7 +18,7 @@ public sealed class PluginAssemblyTests
     public void ExposesReadWriteCapabilitiesAndLocalizesTypedErrors(string culture)
     {
         Assert.Single(typeof(DiskExplorerPlugin).GetConstructors());
-        var registry = new RecordingTranslationRegistry();
+        var registry = new RecordingTranslationService();
         IFileReader[] readers = [new DiskExplorerPlugin(registry), new DedPlugin(), new DiskExplorerHtmlPlugin(), new DiskExplorerDelimitedPlugin()];
         Assert.All(readers, reader => Assert.IsAssignableFrom<IFileWriter>(reader));
 
