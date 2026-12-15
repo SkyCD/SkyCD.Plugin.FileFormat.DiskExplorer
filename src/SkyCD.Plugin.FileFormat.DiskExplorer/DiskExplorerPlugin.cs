@@ -1,3 +1,4 @@
+using SkyCD.SDK.Services;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
 using SkyCD.SDK.Localization;
 using SkyCD.SDK.Capabilities.Catalog;
@@ -21,7 +22,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer;
 /// </summary>
 public sealed class DiskExplorerPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
 {
-    public DiskExplorerPlugin(ITranslationRegistry registry)
+    public DiskExplorerPlugin(ITranslationService registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
         registry.RegisterCatalog(new EmbeddedTranslationCatalog(typeof(DiskExplorerPlugin).Assembly,

@@ -138,7 +138,7 @@ public sealed class DiskExplorerProfessionalTests
     [InlineData("recreated.ded")]
     public async Task WriterRecreatesRepresentativeFixtureHierarchy(string fileName)
     {
-        var xml = ReadFile(new DiskExplorerPlugin(new RecordingTranslationRegistry()), Path.Combine(FixturePath, "skycd-source.xml"));
+        var xml = ReadFile(new DiskExplorerPlugin(new RecordingTranslationService()), Path.Combine(FixturePath, "skycd-source.xml"));
         string[] names = ["skycd-source", "EdgeCases", "attributes", "hidden_file.txt", "readonly_file.txt"];
         var rows = await xml.Records.Where(row => names.Contains(row.Name)).ToListAsync();
         using var workspace = new TestWorkspace();
@@ -355,7 +355,7 @@ public sealed class DiskExplorerProfessionalTests
 
     private static IFileReader GetPlugin(string name) => Path.GetExtension(name) switch
     {
-        ".xml" => new DiskExplorerPlugin(new RecordingTranslationRegistry()),
+        ".xml" => new DiskExplorerPlugin(new RecordingTranslationService()),
         ".csv" or ".tsv" => new DiskExplorerDelimitedPlugin(),
         ".html" => new DiskExplorerHtmlPlugin(),
         ".ded" => new DedPlugin(),
