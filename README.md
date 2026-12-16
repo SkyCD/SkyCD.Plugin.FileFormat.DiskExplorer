@@ -108,5 +108,3 @@ Saved from SkyCD:
 
   The tests use the fixture files bundled with the repository and synthetic test data, so
   running them needs no Disk Explorer Professional installation.
-
-Licensed under [MIT](LICENSE). Bundled dependencies retain their own licenses.
