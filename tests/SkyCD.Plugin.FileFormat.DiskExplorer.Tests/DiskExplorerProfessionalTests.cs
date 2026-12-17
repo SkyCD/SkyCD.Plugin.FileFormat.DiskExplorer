@@ -1,3 +1,4 @@
+using SkyCD.Testing;
 using SkyCD.SDK.Capabilities.Catalog;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Exceptions;
 using System;
@@ -145,7 +146,7 @@ public sealed class DiskExplorerProfessionalTests
         var outputPath = workspace.GetPath(fileName);
         var plugin = GetPlugin(fileName);
         var writer = Assert.IsAssignableFrom<IFileWriter>(plugin);
-        var bytes = await writer.WriteAsync(outputPath, rows.ToAsyncEnumerable());
+        var bytes = await writer.WriteAsync(outputPath, new InMemoryCatalogRepository(rows));
         Assert.Equal(new FileInfo(outputPath).Length, bytes);
 
         var reopened = ReadFile(plugin, outputPath);
@@ -168,7 +169,7 @@ public sealed class DiskExplorerProfessionalTests
             Properties = new Dictionary<string, object?> { ["Description"] = "Live recording" }
         };
 
-        Assert.Empty(await writer.AssessDataLossAsync("catalog.ded", new[] { volume, file }.ToAsyncEnumerable()));
+        Assert.Empty(await writer.AssessDataLossAsync("catalog.ded", new InMemoryCatalogRepository(new[] { volume, file })));
 
         var extraMetadata = file with
         {
@@ -182,7 +183,7 @@ public sealed class DiskExplorerProfessionalTests
         };
         var looseFile = new CatalogRecord("root", "loose.txt", CatalogRecordKind.File);
         var loss = await writer.AssessDataLossAsync("catalog.ded",
-            new[] { volume, extraMetadata, looseFile }.ToAsyncEnumerable());
+            new InMemoryCatalogRepository(new[] { volume, extraMetadata, looseFile }));
 
         Assert.True(loss.Count == 5, string.Join(" | ", loss));
         Assert.All(loss, item => Assert.Equal(FileFormatDataLossCategories.Entries, item.Category));
@@ -210,7 +211,7 @@ public sealed class DiskExplorerProfessionalTests
             new("file", "root.txt", CatalogRecordKind.File) { Size = 12 }
         ];
 
-        await plugin.WriteAsync(path, input.ToAsyncEnumerable());
+        await plugin.WriteAsync(path, new InMemoryCatalogRepository(input));
 
         var bytes = await File.ReadAllBytesAsync(path);
         var catalogOffset = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0x40));
@@ -250,7 +251,7 @@ public sealed class DiskExplorerProfessionalTests
             new("file", "root.txt", CatalogRecordKind.File) { Size = 12 }
         ];
 
-        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, input.ToAsyncEnumerable());
+        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
         var result = ReadFile(plugin, path);
         var records = await result.Records.ToListAsync();
         Assert.Equal(3, records.Count);
@@ -321,7 +322,7 @@ public sealed class DiskExplorerProfessionalTests
             new("one", "x.txt", CatalogRecordKind.File) { ParentId = "first", Size = 1 },
             new("two", "x.txt", CatalogRecordKind.File) { ParentId = "second", Size = 2 }
         ];
-        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, input.ToAsyncEnumerable());
+        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
         var records = await ReadFile(plugin, path).Records.ToListAsync();
         Assert.Equal(4, records.Count);
         var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
@@ -346,7 +347,7 @@ public sealed class DiskExplorerProfessionalTests
             new("second", "LIbrary", CatalogRecordKind.Folder) { ParentId = "first" },
             new("file", "x.txt", CatalogRecordKind.File) { ParentId = "second" }
         ];
-        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, input.ToAsyncEnumerable());
+        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
         var records = await ReadFile(plugin, path).Records.ToListAsync();
         var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
         var second = Assert.Single(records, item => item.Name == "LIbrary" && item.ParentId == first.Id);

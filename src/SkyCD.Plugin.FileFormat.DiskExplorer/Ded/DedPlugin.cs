@@ -1,3 +1,4 @@
+using SkyCD.SDK.Services;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
 using SkyCD.SDK.Capabilities.Catalog;
 using System.Runtime.CompilerServices;
@@ -34,8 +35,8 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
             CanWrite: true);
 
     public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
-        DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
+        ICatalogReadRepository catalog, CancellationToken cancellationToken = default) =>
+        DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, catalog.ReadDocumentsAsync(cancellationToken), cancellationToken);
 
     /// <summary>
     /// Claims a stream only when the file name carries the <c>.ded</c>
@@ -87,9 +88,10 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
         return DedCatalogMapper.BuildRows(database, Path.GetFileName(sourcePath));
     }
 
-    public async Task<long> WriteAsync(string destinationPath, IAsyncEnumerable<CatalogRecord> records,
+    public async Task<long> WriteAsync(string destinationPath, ICatalogReadRepository catalog,
         IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
     {
+        var records = catalog.ReadDocumentsAsync(cancellationToken);
         var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var database = ResolveDatabase(rows, Path.GetFileName(destinationPath));
