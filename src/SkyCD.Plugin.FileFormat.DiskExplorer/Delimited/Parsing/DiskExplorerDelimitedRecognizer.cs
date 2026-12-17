@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using CsvHelper;
 using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
@@ -24,6 +25,7 @@ public static class DiskExplorerDelimitedRecognizer
     private const int MaxProbeLines = 50;
     private const int MaxProbeChars = 32768;
     private const int MinKnownHeaders = 2;
+    private const int MaxProbeRecordBytes = MaxProbeChars * 4;
 
     /// <summary>
     /// Inspects the stream content and returns true when it looks like a Disk
@@ -47,38 +49,10 @@ public static class DiskExplorerDelimitedRecognizer
                 position += 3;
             }
 
-            stream.Position = position;
-            using var reader = new StreamReader(stream, LegacyEncoding.Windows1252, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
-
-            var lines = new List<string>();
-            var chars = 0;
-            while (lines.Count < MaxProbeLines)
-            {
-                var logical = ReadLogicalProbeRow(reader, ref chars);
-                if (logical is null)
-                {
-                    break;
-                }
-
-                if (chars > MaxProbeChars)
-                {
-                    break;
-                }
-
-                if (!string.IsNullOrWhiteSpace(logical))
-                {
-                    lines.Add(logical);
-                }
-            }
-
-            if (lines.Count == 0)
-            {
-                return false;
-            }
-
             foreach (var separator in CandidateSeparators)
             {
-                if (MatchesHeader(lines, separator))
+                stream.Position = position;
+                if (MatchesSeparator(stream, separator))
                 {
                     return true;
                 }
@@ -96,9 +70,86 @@ public static class DiskExplorerDelimitedRecognizer
         }
     }
 
-    private static bool MatchesHeader(List<string> lines, char separator)
+    private static bool MatchesSeparator(Stream stream, char separator)
     {
-        var header = SplitSimple(lines[0], separator);
+        using var reader = new StreamReader(
+            stream,
+            LegacyEncoding.Windows1252,
+            detectEncodingFromByteOrderMarks: false,
+            bufferSize: 4096,
+            leaveOpen: true);
+        var options = new CsvReaderOptions
+        {
+            Separator = separator,
+            HasHeader = false,
+            Mode = CsvMode.Rfc4180,
+            AllowLineBreaksInQuotes = true,
+            SkipEmptyLines = true,
+            MalformedData = CsvMalformedDataHandling.Recover,
+            MaxRecordSize = MaxProbeRecordBytes
+        };
+        using var csv = CsvReader.Create(reader, options, leaveOpen: true);
+
+        List<string>? header = null;
+        List<string>? probeRow = null;
+        var chars = 0;
+        var lines = 0;
+        while (lines < MaxProbeLines && TryReadRecord(csv, out var record, out var recordChars))
+        {
+            chars += recordChars;
+            if (chars > MaxProbeChars)
+            {
+                break;
+            }
+
+            if (record.Count == 1 && string.IsNullOrWhiteSpace(record[0]))
+            {
+                continue;
+            }
+
+            lines++;
+            if (header is null)
+            {
+                header = record;
+                continue;
+            }
+
+            probeRow = record;
+            break;
+        }
+
+        return header is not null && MatchesHeader(header, probeRow);
+    }
+
+    private static bool TryReadRecord(CsvReader csv, out List<string> record, out int recordChars)
+    {
+        record = [];
+        recordChars = 0;
+        try
+        {
+            if (!csv.Read())
+            {
+                return false;
+            }
+
+            recordChars = csv.FieldCount;
+            for (var i = 0; i < csv.FieldCount; i++)
+            {
+                var value = csv.GetString(i) ?? string.Empty;
+                record.Add(value);
+                recordChars += value.Length;
+            }
+
+            return true;
+        }
+        catch (CsvFormatException)
+        {
+            return false;
+        }
+    }
+
+    private static bool MatchesHeader(List<string> header, List<string>? probeRow)
+    {
         if (header.Count < 2)
         {
             return false;
@@ -135,121 +186,6 @@ public static class DiskExplorerDelimitedRecognizer
 
         // Only the header plus the first data row must agree: deeper
         // inconsistencies are reported precisely by the parser instead.
-        var probeRows = Math.Min(lines.Count, 2);
-        for (var i = 1; i < probeRows; i++)
-        {
-            if (SplitSimple(lines[i], separator).Count != header.Count)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static string? ReadLogicalProbeRow(StreamReader reader, ref int chars)
-    {
-        var builder = new StringBuilder();
-        var inQuotes = false;
-        var fieldStart = true;
-        string? line;
-
-        while ((line = reader.ReadLine()) is not null)
-        {
-            if (builder.Length > 0)
-            {
-                builder.Append('\n');
-            }
-
-            foreach (var ch in line)
-            {
-                if (++chars > MaxProbeChars * 4)
-                {
-                    return builder.Length == 0 ? null : builder.ToString();
-                }
-
-                if (ch == '"' && fieldStart)
-                {
-                    inQuotes = true;
-                    fieldStart = false;
-                    builder.Append(ch);
-                    continue;
-                }
-
-                if (ch == '"' && inQuotes)
-                {
-                    inQuotes = false;
-                    fieldStart = false;
-                    builder.Append(ch);
-                    continue;
-                }
-
-                if ((ch == ',' || ch == '\t' || ch == ';' || ch == '|') && !inQuotes)
-                {
-                    fieldStart = true;
-                }
-                else if (!inQuotes)
-                {
-                    fieldStart = false;
-                }
-
-                builder.Append(ch);
-            }
-
-            if (!inQuotes)
-            {
-                return builder.ToString();
-            }
-        }
-
-        return builder.Length == 0 ? null : builder.ToString();
-    }
-
-    private static List<string> SplitSimple(string line, char separator)
-    {
-        var fields = new List<string>();
-        var builder = new StringBuilder();
-        var inQuotes = false;
-        var fieldStart = true;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var ch = line[i];
-            if (ch == '"' && fieldStart)
-            {
-                inQuotes = true;
-                fieldStart = false;
-                continue;
-            }
-
-            if (ch == '"' && inQuotes)
-            {
-                if (i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    builder.Append('"');
-                    i++;
-                }
-                else
-                {
-                    inQuotes = false;
-                }
-
-                fieldStart = false;
-                continue;
-            }
-
-            if (ch == separator && !inQuotes)
-            {
-                fields.Add(builder.ToString());
-                builder.Clear();
-                fieldStart = true;
-                continue;
-            }
-
-            builder.Append(ch);
-            fieldStart = false;
-        }
-
-        fields.Add(builder.ToString());
-        return fields;
+        return probeRow is null || probeRow.Count == header.Count;
     }
 }
