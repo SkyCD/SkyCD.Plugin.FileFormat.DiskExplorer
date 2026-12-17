@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using CsvHelper;
 using SkyCD.Text.Encodings;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Import;
@@ -46,44 +46,117 @@ public static class DiskExplorerDelimitedParser
         Stream source,
         string? fileNameHint,
         CancellationToken cancellationToken)
+        => ParseWithLimits(source, fileNameHint, cancellationToken, MaxFieldChars, MaxRowChars, MaxRows);
+
+    internal static DiskExplorerDelimitedImport ParseWithLimits(
+        Stream source,
+        string? fileNameHint,
+        CancellationToken cancellationToken,
+        int maxFieldChars,
+        int maxRowChars,
+        long maxRows)
     {
         ArgumentNullException.ThrowIfNull(source);
 
         var encoding = DetectEncoding(source);
         using var reader = CreateReader(source, encoding);
         var header = ReadHeader(reader, fileNameHint, cancellationToken, out var headerLines);
-        return ParseBody(reader, header, headerLines, cancellationToken);
+        return ParseBody(reader, header, headerLines, cancellationToken, maxFieldChars, maxRowChars, maxRows);
     }
 
     private static DiskExplorerDelimitedImport ParseBody(
-        StreamReader reader, HeaderInfo header, long headerLines, CancellationToken cancellationToken)
+        StreamReader reader,
+        HeaderInfo header,
+        long headerLines,
+        CancellationToken cancellationToken,
+        int maxFieldChars,
+        int maxRowChars,
+        long maxRows)
     {
         var records = new List<RowRecord>();
         var unsupportedFields = new List<string>();
         var unsupportedSeen = new HashSet<string>(StringComparer.Ordinal);
         var skippedReasons = new List<string>();
         const int skippedItemsCount = 0;
-        long rowNumber = headerLines;
         long rowsRead = 0;
 
-        string? line;
-        while ((line = ReadLogicalRow(reader, header.Separator, ref rowNumber, cancellationToken)) is not null)
+        var options = new CsvReaderOptions
         {
-            if (rowsRead >= MaxRows)
+            Separator = header.Separator,
+            HasHeader = false,
+            Mode = CsvMode.Rfc4180,
+            AllowLineBreaksInQuotes = true,
+            SkipEmptyLines = false,
+            TrackLineNumbers = true,
+            MalformedData = CsvMalformedDataHandling.Recover,
+            MaxRecordSize = Math.Max(1024, maxRowChars * 4),
+            OnMalformedRecord = malformed =>
             {
-                throw new DiskExplorerDelimitedRowLimitException(MaxRows);
+                if (malformed.Reason == CsvMalformedReason.UnterminatedQuote)
+                {
+                    throw new DiskExplorerDelimitedUnterminatedQuoteException(
+                        headerLines + malformed.LineNumber);
+                }
+            }
+        };
+
+        using var csv = CsvReader.Create(reader, options, leaveOpen: true);
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bool hasRecord;
+            try
+            {
+                hasRecord = csv.Read();
+            }
+            catch (CsvFormatException exception)
+            {
+                var lineNumber = headerLines + Math.Max(1L, exception.LineNumber);
+                throw new DiskExplorerDelimitedRowLengthLimitException(lineNumber, maxRowChars);
+            }
+
+            if (!hasRecord)
+            {
+                break;
+            }
+
+            // CsvHelper bounds buffering in UTF-8 bytes; the profile's character limits are checked here.
+            var rawRecord = csv.RawRecord;
+            var startLine = headerLines + Math.Max(1L, csv.LineNumber);
+            var endLine = startLine + CountLineBreaks(rawRecord);
+            if (Encoding.UTF8.GetCharCount(rawRecord) > maxRowChars)
+            {
+                throw new DiskExplorerDelimitedRowLengthLimitException(startLine, maxRowChars);
+            }
+
+            if (rowsRead >= maxRows)
+            {
+                throw new DiskExplorerDelimitedRowLimitException(maxRows);
             }
 
             rowsRead++;
-            if (string.IsNullOrWhiteSpace(line))
+            var fields = new List<string>(csv.FieldCount);
+            for (var i = 0; i < csv.FieldCount; i++)
+            {
+                fields.Add(NormalizeRowValue(csv.GetString(i)));
+            }
+
+            if (fields.Count == 1 && string.IsNullOrWhiteSpace(fields[0]))
             {
                 continue;
             }
 
-            var fields = SplitRow(line, rowNumber);
+            foreach (var field in fields)
+            {
+                if (field.Length > maxFieldChars)
+                {
+                    throw new DiskExplorerDelimitedFieldLengthLimitException(endLine, maxFieldChars);
+                }
+            }
+
             if (fields.Count != header.Columns.Count)
             {
-                throw new DiskExplorerDelimitedUnexpectedFieldCountException(rowNumber, fields.Count, header.Columns.Count);
+                throw new DiskExplorerDelimitedUnexpectedFieldCountException(endLine, fields.Count, header.Columns.Count);
             }
 
             records.Add(MapRow(fields, header, unsupportedFields, unsupportedSeen));
@@ -106,6 +179,36 @@ public static class DiskExplorerDelimitedParser
                 SkippedItemsCount: skippedItemsCount,
                 SkippedReasons: skippedReasons),
             IsPartial: partial);
+    }
+
+    private static string NormalizeRowValue(string? value)
+    {
+        var text = value ?? string.Empty;
+        return text.Contains('\r')
+            ? text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+            : text;
+    }
+
+    private static long CountLineBreaks(ReadOnlySpan<byte> rawRecord)
+    {
+        long count = 0;
+        for (var i = 0; i < rawRecord.Length; i++)
+        {
+            if (rawRecord[i] == (byte)'\r')
+            {
+                count++;
+                if (i + 1 < rawRecord.Length && rawRecord[i + 1] == (byte)'\n')
+                {
+                    i++;
+                }
+            }
+            else if (rawRecord[i] == (byte)'\n')
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private sealed record HeaderInfo(char Separator, List<ColumnMapping> Columns, bool ProfessionalLayout);
@@ -225,7 +328,7 @@ public static class DiskExplorerDelimitedParser
         var wins = new List<(char Separator, List<string> Labels, int KnownHits)>();
         foreach (var separator in CandidateSeparators)
         {
-            var labels = SplitPhysicalLine(headerLine, separator);
+            var labels = SplitHeaderLine(headerLine, separator);
             if (labels.Count < 2)
             {
                 continue;
@@ -315,51 +418,27 @@ public static class DiskExplorerDelimitedParser
         return new StreamReader(source, encoding, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
     }
 
-    private static List<string> SplitPhysicalLine(string line, char separator)
+    private static List<string> SplitHeaderLine(string line, char separator)
     {
-        var fields = new List<string>();
-        var builder = new StringBuilder();
-        var inQuotes = false;
-        var fieldStart = true;
-        for (var i = 0; i < line.Length; i++)
+        var options = new CsvReaderOptions
         {
-            var ch = line[i];
-            if (ch == '"' && fieldStart)
+            Separator = separator,
+            HasHeader = false,
+            Mode = CsvMode.Rfc4180,
+            AllowLineBreaksInQuotes = true,
+            SkipEmptyLines = false,
+            MalformedData = CsvMalformedDataHandling.Recover
+        };
+        using var csv = CsvReader.FromText(line, options);
+        var fields = new List<string>();
+        if (csv.Read())
+        {
+            for (var i = 0; i < csv.FieldCount; i++)
             {
-                inQuotes = true;
-                fieldStart = false;
-                continue;
+                fields.Add(csv.GetString(i) ?? string.Empty);
             }
-
-            if (ch == '"' && inQuotes)
-            {
-                if (i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    builder.Append('"');
-                    i++;
-                }
-                else
-                {
-                    inQuotes = false;
-                }
-
-                fieldStart = false;
-                continue;
-            }
-
-            if (ch == separator && !inQuotes)
-            {
-                fields.Add(builder.ToString());
-                builder.Clear();
-                fieldStart = true;
-                continue;
-            }
-
-            builder.Append(ch);
-            fieldStart = false;
         }
 
-        fields.Add(builder.ToString());
         return fields;
     }
 
@@ -388,113 +467,6 @@ public static class DiskExplorerDelimitedParser
         }
 
         return null;
-    }
-
-    private static string? ReadLogicalRow(
-        StreamReader reader, char separator, ref long rowNumber, CancellationToken cancellationToken)
-    {
-        var builder = new StringBuilder();
-        var inQuotes = false;
-        var fieldStart = true;
-        var rowChars = 0;
-        var startRow = rowNumber + 1;
-        string? line;
-
-        while ((line = reader.ReadLine()) is not null)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            rowNumber++;
-
-            if (builder.Length > 0)
-            {
-                builder.Append('\n');
-                rowChars++;
-            }
-
-            for (var i = 0; i < line.Length; i++)
-            {
-                if (rowChars >= MaxRowChars)
-                {
-                    throw new DiskExplorerDelimitedRowLengthLimitException(startRow, MaxRowChars);
-                }
-
-                var ch = line[i];
-                rowChars++;
-
-                if (ch == '"' && fieldStart)
-                {
-                    inQuotes = true;
-                    fieldStart = false;
-                    continue;
-                }
-
-                if (ch == '"' && inQuotes)
-                {
-                    if (i + 1 < line.Length && line[i + 1] == '"')
-                    {
-                        builder.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = false;
-                    }
-
-                    fieldStart = false;
-                    continue;
-                }
-
-                if (ch == separator && !inQuotes)
-                {
-                    builder.Append('\0');
-                    fieldStart = true;
-                    continue;
-                }
-
-                builder.Append(ch);
-                fieldStart = false;
-            }
-
-            if (!inQuotes)
-            {
-                return builder.ToString();
-            }
-        }
-
-        if (builder.Length == 0)
-        {
-            return null;
-        }
-
-        throw new DiskExplorerDelimitedUnterminatedQuoteException(startRow);
-    }
-
-    private static List<string> SplitRow(string logicalRow, long rowNumber)
-    {
-        var fields = new List<string>();
-        var builder = new StringBuilder();
-        var fieldChars = 0;
-        foreach (var ch in logicalRow)
-        {
-            if (ch == '\0')
-            {
-                fields.Add(builder.ToString());
-                builder.Clear();
-                fieldChars = 0;
-                continue;
-            }
-
-            if (fieldChars >= MaxFieldChars)
-            {
-                throw new DiskExplorerDelimitedFieldLengthLimitException(rowNumber, MaxFieldChars);
-            }
-
-            builder.Append(ch);
-            fieldChars++;
-        }
-
-        fields.Add(builder.ToString());
-        return fields;
     }
 
     private static RowRecord MapRow(
