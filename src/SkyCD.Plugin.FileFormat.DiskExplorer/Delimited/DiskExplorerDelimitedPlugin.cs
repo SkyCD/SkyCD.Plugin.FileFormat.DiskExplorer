@@ -1,3 +1,4 @@
+using SkyCD.SDK.Services;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
 using SkyCD.SDK.Capabilities.Catalog;
 using System.Runtime.CompilerServices;
@@ -31,8 +32,8 @@ public sealed class DiskExplorerDelimitedPlugin : IFileReader, IFileWriter, ICon
             CanWrite: true);
 
     public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
+        ICatalogReadRepository catalog, CancellationToken cancellationToken = default) =>
+        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.ReadDocumentsAsync(cancellationToken), cancellationToken);
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer
@@ -103,9 +104,10 @@ public sealed class DiskExplorerDelimitedPlugin : IFileReader, IFileWriter, ICon
         return document;
     }
 
-    public async Task<long> WriteAsync(string destinationPath, IAsyncEnumerable<CatalogRecord> records,
+    public async Task<long> WriteAsync(string destinationPath, ICatalogReadRepository catalog,
         IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
     {
+        var records = catalog.ReadDocumentsAsync(cancellationToken);
         var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         await using var stream = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);

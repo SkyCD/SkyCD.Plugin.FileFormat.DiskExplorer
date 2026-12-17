@@ -39,8 +39,8 @@ public sealed class DiskExplorerPlugin : IFileReader, IFileWriter, IContentAware
             CanWrite: true);
 
     public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, records, cancellationToken);
+        ICatalogReadRepository catalog, CancellationToken cancellationToken = default) =>
+        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.ReadDocumentsAsync(cancellationToken), cancellationToken);
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer XML report.
@@ -102,9 +102,10 @@ public sealed class DiskExplorerPlugin : IFileReader, IFileWriter, IContentAware
         return DiskExplorerHierarchyBuilder.Compose(parsed);
     }
 
-    public async Task<long> WriteAsync(string destinationPath, IAsyncEnumerable<CatalogRecord> records,
+    public async Task<long> WriteAsync(string destinationPath, ICatalogReadRepository catalog,
         IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
     {
+        var records = catalog.ReadDocumentsAsync(cancellationToken);
         var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         await using var stream = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
