@@ -18,7 +18,7 @@ internal static class DiskExplorerRecordProjection
             ParentId = (string?)row["parentId"],
             Size = ReadSize(row.GetValueOrDefault("sizeBytes") ?? row.GetValueOrDefault("size")),
             ChildrenCount = ReadSize(row.GetValueOrDefault("childrenCount")),
-            Properties = (IReadOnlyDictionary<string, object?>)row["properties"]!
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection((IReadOnlyDictionary<string, object?>)row["properties"]!)
         };
 
     private static long ReadSize(object? value)
