@@ -166,7 +166,7 @@ public sealed class DiskExplorerProfessionalTests
         {
             ParentId = volume.Id,
             Size = 24,
-            Properties = new Dictionary<string, object?> { ["Description"] = "Live recording" }
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection { ["Description"] = "Live recording" }
         };
 
         Assert.Empty(await writer.AssessDataLossAsync("catalog.ded", new InMemoryCatalogRepository(new[] { volume, file })));
@@ -175,11 +175,11 @@ public sealed class DiskExplorerProfessionalTests
         {
             Status = "Checked",
             ContentsState = CatalogRecordContentsState.Incomplete,
-            Properties = new Dictionary<string, object?>(file.Properties)
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection(new Dictionary<string, object?>(file.Properties)
             {
                 ["Artist"] = "Quartet",
                 ["DedCreatedFileTime"] = "132676141901234567"
-            }
+            })
         };
         var looseFile = new CatalogRecord("root", "loose.txt", CatalogRecordKind.File);
         var loss = await writer.AssessDataLossAsync("catalog.ded",
