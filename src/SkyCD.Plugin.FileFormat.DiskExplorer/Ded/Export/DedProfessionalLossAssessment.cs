@@ -1,4 +1,5 @@
 using System;
+using SkyCD.SDK.Models;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -15,7 +16,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Export;
 internal static class DedProfessionalLossAssessment
 {
     internal static async Task<IReadOnlyList<FileFormatDataLossItem>> AssessAsync(string formatId, string fileName,
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken)
+        IAsyncEnumerable<CatalogItem> records, CancellationToken cancellationToken)
     {
         var snapshot = await records.ToListAsync(cancellationToken);
         var rows = await DiskExplorerRecordProjection.ToRowsAsync(snapshot.ToAsyncEnumerable(), cancellationToken);
@@ -35,7 +36,7 @@ internal static class DedProfessionalLossAssessment
                 .ToDictionary(property => property.Key, _ => (string?)null, StringComparer.OrdinalIgnoreCase);
             entries.Add(new FileFormatDataLossEntry(record.Id, record.ParentId, record.Name,
                 record.Kind.ToString(), record.Size, record.Status, lost));
-            if (record.ContentsState != CatalogRecordContentsState.Known)
+            if (record.ContentsState != CatalogItemContentsState.Known)
             {
                 incompleteContents.Add(record.Name);
             }
@@ -50,9 +51,9 @@ internal static class DedProfessionalLossAssessment
 
             var nativeKind = item.Kind switch
             {
-                DedObjectKind.Volume => CatalogRecordKind.Media,
-                DedObjectKind.Folder or DedObjectKind.CategoryFolder => CatalogRecordKind.Folder,
-                _ => CatalogRecordKind.File
+                DedObjectKind.Volume => CatalogItemKind.Media,
+                DedObjectKind.Folder or DedObjectKind.CategoryFolder => CatalogItemKind.Folder,
+                _ => CatalogItemKind.File
             };
             if (item.Kind is DedObjectKind.Database or DedObjectKind.CategoryFolder || record.Kind != nativeKind)
             {
@@ -70,7 +71,7 @@ internal static class DedProfessionalLossAssessment
         return loss;
     }
 
-    private static HashSet<string> RetainedProperties(CatalogRecord record, DedCatalogObject item)
+    private static HashSet<string> RetainedProperties(CatalogItem record, DedCatalogObject item)
     {
         // The mapper regenerates these fields from the native tables.
         var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
