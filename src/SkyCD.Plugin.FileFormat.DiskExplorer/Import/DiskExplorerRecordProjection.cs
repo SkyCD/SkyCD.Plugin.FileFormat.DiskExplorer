@@ -1,4 +1,5 @@
 using System;
+using SkyCD.SDK.Models;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -11,9 +12,9 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Import;
 
 internal static class DiskExplorerRecordProjection
 {
-    public static CatalogRecord FromRow(Dictionary<string, object?> row) =>
+    public static CatalogItem FromRow(Dictionary<string, object?> row) =>
         new((string)row["id"]!, (string)row["name"]!,
-            Enum.Parse<CatalogRecordKind>((string)(row.GetValueOrDefault("kind") ?? row["type"])!, ignoreCase: true))
+            Enum.Parse<CatalogItemKind>((string)(row.GetValueOrDefault("kind") ?? row["type"])!, ignoreCase: true))
         {
             ParentId = (string?)row["parentId"],
             Size = ReadSize(row.GetValueOrDefault("sizeBytes") ?? row.GetValueOrDefault("size")),
@@ -30,7 +31,7 @@ internal static class DiskExplorerRecordProjection
     }
 
     public static async Task<IReadOnlyList<Dictionary<string, object?>>> ToRowsAsync(
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken)
+        IAsyncEnumerable<CatalogItem> records, CancellationToken cancellationToken)
     {
         var rows = new List<Dictionary<string, object?>>();
         await foreach (var record in records.WithCancellation(cancellationToken))
@@ -53,7 +54,7 @@ internal static class DiskExplorerRecordProjection
     }
 
     public static async Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string formatId, string fileName,
-        IAsyncEnumerable<CatalogRecord> records, CancellationToken cancellationToken)
+        IAsyncEnumerable<CatalogItem> records, CancellationToken cancellationToken)
     {
         var entries = await records.Select(static record => new FileFormatDataLossEntry(
             record.Id, record.ParentId, record.Name, record.Kind.ToString(), record.Size, record.Status,
