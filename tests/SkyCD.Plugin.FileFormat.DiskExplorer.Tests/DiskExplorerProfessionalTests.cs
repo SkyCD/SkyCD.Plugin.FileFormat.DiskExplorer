@@ -1,4 +1,5 @@
 using SkyCD.Testing;
+using SkyCD.SDK.Models;
 using SkyCD.SDK.Capabilities.Catalog;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Exceptions;
 using System;
@@ -35,9 +36,9 @@ public sealed class DiskExplorerProfessionalTests
     public async Task AuthenticReportsRecoverTheSameVolumeAndNestedFile(string fileName)
     {
         var plugin = GetPlugin(fileName);
-        var result = ReadFile(plugin, Path.Combine(FixturePath, fileName));
-        var rows = await result.Records.ToListAsync();
-        var volume = Assert.Single(rows, row => row.Kind == CatalogRecordKind.Media);
+        using var result = await ReadFileAsync(plugin, Path.Combine(FixturePath, fileName));
+        var rows = await result.Items.GetAll().ToListAsync();
+        var volume = Assert.Single(rows, row => row.Kind == CatalogItemKind.Media);
         Assert.Equal("skycd-source", volume.Name);
         Assert.Equal(870947226L, volume.Size);
         var folder = Assert.Single(rows, row => row.Id == "folder:skycd-source/EdgeCases/attributes");
@@ -49,7 +50,7 @@ public sealed class DiskExplorerProfessionalTests
         var archive = Assert.Single(rows, row => row.Name == "sample_archive.zip");
         Assert.Equal(10, rows.Count(row => row.ParentId == archive.Id));
 
-        if (result.Metadata["importSummary"] is DiskExplorerHtmlImportSummary html)
+        if (result.Properties["importSummary"] is DiskExplorerHtmlImportSummary html)
         {
             Assert.Equal(231, html.PagesVisited);
         }
@@ -59,10 +60,10 @@ public sealed class DiskExplorerProfessionalTests
     public async Task AuthenticDedMatchesReportEntryCountsAndPreservesExactFileMetadata()
     {
         var path = Path.Combine(FixturePath, "skycd-source.ded");
-        var result = ReadFile(new DedPlugin(), path);
-        var rows = await result.Records.ToListAsync();
+        using var result = await ReadFileAsync(new DedPlugin(), path);
+        var rows = await result.Items.GetAll().ToListAsync();
         Assert.Contains(rows, row => row.Name == "hidden_file.txt" && row.Size == 2048);
-        var summary = Assert.IsType<DedImportSummary>(result.Metadata["importSummary"]);
+        var summary = Assert.IsType<DedImportSummary>(result.Properties["importSummary"]);
         Assert.Equal(1, summary.Volumes);
         Assert.Equal(159, summary.Folders);
         Assert.Equal(70, summary.Archives);
@@ -123,9 +124,9 @@ public sealed class DiskExplorerProfessionalTests
         using var workspace = new TestWorkspace();
         var path = workspace.GetPath("malformed.csv");
         await File.WriteAllTextAsync(path, csv, Encoding.ASCII);
-        var result = plugin.ReadAsync(path);
+        using var result = new InMemoryCatalogRepository();
         var exception = await Assert.ThrowsAsync<DiskExplorerDelimitedUnexpectedFieldCountException>(
-            async () => await result.Records.ToListAsync());
+            () => plugin.ReadAsync(path, result));
         Assert.Contains("row 3", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("9", exception.Message);
         Assert.Contains("8", exception.Message);
@@ -139,9 +140,9 @@ public sealed class DiskExplorerProfessionalTests
     [InlineData("recreated.ded")]
     public async Task WriterRecreatesRepresentativeFixtureHierarchy(string fileName)
     {
-        var xml = ReadFile(new DiskExplorerPlugin(new RecordingTranslationService()), Path.Combine(FixturePath, "skycd-source.xml"));
+        using var xml = await ReadFileAsync(new DiskExplorerPlugin(new RecordingTranslationService()), Path.Combine(FixturePath, "skycd-source.xml"));
         string[] names = ["skycd-source", "EdgeCases", "attributes", "hidden_file.txt", "readonly_file.txt"];
-        var rows = await xml.Records.Where(row => names.Contains(row.Name)).ToListAsync();
+        var rows = await xml.Items.GetAll().Where(row => names.Contains(row.Name)).ToListAsync();
         using var workspace = new TestWorkspace();
         var outputPath = workspace.GetPath(fileName);
         var plugin = GetPlugin(fileName);
@@ -149,8 +150,8 @@ public sealed class DiskExplorerProfessionalTests
         var bytes = await writer.WriteAsync(outputPath, new InMemoryCatalogRepository(rows));
         Assert.Equal(new FileInfo(outputPath).Length, bytes);
 
-        var reopened = ReadFile(plugin, outputPath);
-        var recreated = await reopened.Records.ToListAsync();
+        using var reopened = await ReadFileAsync(plugin, outputPath);
+        var recreated = await reopened.Items.GetAll().ToListAsync();
         Assert.Equal(names.Order(), recreated.Select(row => row.Name).Order());
         var folder = Assert.Single(recreated, row => row.Name == "attributes");
         Assert.All(recreated.Where(row => row.Name is "hidden_file.txt" or "readonly_file.txt"),
@@ -161,8 +162,8 @@ public sealed class DiskExplorerProfessionalTests
     public async Task DedSavePreflightReportsOnlyUnsupportedEntryData()
     {
         IFileWriter writer = new DedPlugin();
-        var volume = new CatalogRecord("volume", "Disc", CatalogRecordKind.Media);
-        var file = new CatalogRecord("file", "song.mp3", CatalogRecordKind.File)
+        var volume = new CatalogItem("volume", "Disc", CatalogItemKind.Media);
+        var file = new CatalogItem("file", "song.mp3", CatalogItemKind.File)
         {
             ParentId = volume.Id,
             Size = 24,
@@ -174,14 +175,14 @@ public sealed class DiskExplorerProfessionalTests
         var extraMetadata = file with
         {
             Status = "Checked",
-            ContentsState = CatalogRecordContentsState.Incomplete,
+            ContentsState = CatalogItemContentsState.Incomplete,
             Properties = new SkyCD.SDK.Properties.PropertiesCollection(new Dictionary<string, object?>(file.Properties)
             {
                 ["Artist"] = "Quartet",
                 ["DedCreatedFileTime"] = "132676141901234567"
             })
         };
-        var looseFile = new CatalogRecord("root", "loose.txt", CatalogRecordKind.File);
+        var looseFile = new CatalogItem("root", "loose.txt", CatalogItemKind.File);
         var loss = await writer.AssessDataLossAsync("catalog.ded",
             new InMemoryCatalogRepository(new[] { volume, extraMetadata, looseFile }));
 
@@ -202,13 +203,13 @@ public sealed class DiskExplorerProfessionalTests
         using var workspace = new TestWorkspace();
         var path = workspace.GetPath("catalog.ded");
         var plugin = new DedPlugin();
-        CatalogRecord[] input =
+        CatalogItem[] input =
         [
-            new("volume", "Disc", CatalogRecordKind.Media),
-            new("volume-file", "disc.txt", CatalogRecordKind.File) { ParentId = "volume", Size = 24 },
-            new("folder", "Música", CatalogRecordKind.Folder),
-            new("child", "inside.txt", CatalogRecordKind.File) { ParentId = "folder", Size = 1L << 33 },
-            new("file", "root.txt", CatalogRecordKind.File) { Size = 12 }
+            new("volume", "Disc", CatalogItemKind.Media),
+            new("volume-file", "disc.txt", CatalogItemKind.File) { ParentId = "volume", Size = 24 },
+            new("folder", "Música", CatalogItemKind.Folder),
+            new("child", "inside.txt", CatalogItemKind.File) { ParentId = "folder", Size = 1L << 33 },
+            new("file", "root.txt", CatalogItemKind.File) { Size = 12 }
         ];
 
         await plugin.WriteAsync(path, new InMemoryCatalogRepository(input));
@@ -223,7 +224,9 @@ public sealed class DiskExplorerProfessionalTests
             Assert.Equal("IVED", Encoding.ASCII.GetString(bytes, volumeOffset + 0x1AC, 4));
         }
 
-        var records = await plugin.ReadAsync(path).Records.ToListAsync();
+        using var imported = new InMemoryCatalogRepository();
+        await plugin.ReadAsync(path, imported);
+        var records = await imported.Items.GetAll().ToListAsync();
         var disc = Assert.Single(records, item => item.Name == "Disc");
         var catalog = Assert.Single(records, item => item.Name == "catalog");
         var folder = Assert.Single(records, item => item.Name == "Música");
@@ -244,24 +247,24 @@ public sealed class DiskExplorerProfessionalTests
         using var workspace = new TestWorkspace();
         var path = workspace.GetPath(fileName);
         var plugin = GetPlugin(fileName);
-        CatalogRecord[] input =
+        CatalogItem[] input =
         [
-            new("folder", "Library", CatalogRecordKind.Folder),
-            new("child", "inside.txt", CatalogRecordKind.File) { ParentId = "folder", Size = 24 },
-            new("file", "root.txt", CatalogRecordKind.File) { Size = 12 }
+            new("folder", "Library", CatalogItemKind.Folder),
+            new("child", "inside.txt", CatalogItemKind.File) { ParentId = "folder", Size = 24 },
+            new("file", "root.txt", CatalogItemKind.File) { Size = 12 }
         ];
 
         await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
-        var result = ReadFile(plugin, path);
-        var records = await result.Records.ToListAsync();
+        using var result = await ReadFileAsync(plugin, path);
+        var records = await result.Items.GetAll().ToListAsync();
         Assert.Equal(3, records.Count);
         var folder = Assert.Single(records, item => item.Name == "Library");
         Assert.Null(folder.ParentId);
-        Assert.Equal(CatalogRecordKind.Folder, folder.Kind);
+        Assert.Equal(CatalogItemKind.Folder, folder.Kind);
         Assert.Contains(records, item => item.Name == "inside.txt" && item.ParentId == folder.Id);
         Assert.Contains(records, item => item.Name == "root.txt" && item.ParentId is null);
-        Assert.DoesNotContain(records, item => item.Kind == CatalogRecordKind.Media);
-        if (result.Metadata["importSummary"] is DiskExplorerImportSummary summary)
+        Assert.DoesNotContain(records, item => item.Kind == CatalogItemKind.Media);
+        if (result.Properties["importSummary"] is DiskExplorerImportSummary summary)
         {
             Assert.Equal(0, summary.Volumes);
             Assert.DoesNotContain(summary.Notes, note => note.Contains("Import is partial", StringComparison.Ordinal));
@@ -277,14 +280,14 @@ public sealed class DiskExplorerProfessionalTests
             "VOLUME,PATH,ITEMTYPE,NAME,SIZE,DATE,TIME,TYPE,DESC\n" +
             ",Docs,File,a.txt,1,,,,\n" +
             ",Docs,File,b.txt,2,,,,\n");
-        var result = ReadFile(new DiskExplorerDelimitedPlugin(), path);
-        var records = await result.Records.ToListAsync();
+        using var result = await ReadFileAsync(new DiskExplorerDelimitedPlugin(), path);
+        var records = await result.Items.GetAll().ToListAsync();
         var folder = Assert.Single(records, item => item.Name == "Docs");
         Assert.Null(folder.ParentId);
-        Assert.Equal(CatalogRecordKind.Folder, folder.Kind);
+        Assert.Equal(CatalogItemKind.Folder, folder.Kind);
         Assert.Equal(2, records.Count(item => item.ParentId == folder.Id));
         Assert.Equal(3, records.Count);
-        Assert.DoesNotContain(records, item => item.Kind == CatalogRecordKind.Media);
+        Assert.DoesNotContain(records, item => item.Kind == CatalogItemKind.Media);
     }
 
     [Fact]
@@ -296,8 +299,8 @@ public sealed class DiskExplorerProfessionalTests
             "FULLPATH,ITEMTYPE,NAME,SIZE\n" +
             "root.txt,File,root.txt,1\n" +
             "Docs/inside.txt,File,inside.txt,2\n");
-        var result = ReadFile(new DiskExplorerDelimitedPlugin(), path);
-        var records = await result.Records.ToListAsync();
+        using var result = await ReadFileAsync(new DiskExplorerDelimitedPlugin(), path);
+        var records = await result.Items.GetAll().ToListAsync();
         Assert.Equal(3, records.Count);
         Assert.Contains(records, item => item.Name == "root.txt" && item.ParentId is null);
         var folder = Assert.Single(records, item => item.Name == "Docs");
@@ -306,24 +309,25 @@ public sealed class DiskExplorerProfessionalTests
     }
 
     [Theory]
-    [InlineData("case.csv", CatalogRecordKind.Media)]
-    [InlineData("case.tsv", CatalogRecordKind.Media)]
-    [InlineData("case.csv", CatalogRecordKind.Folder)]
-    [InlineData("case.tsv", CatalogRecordKind.Folder)]
-    public async Task DelimitedRoundTripPreservesCaseDistinctRoots(string fileName, CatalogRecordKind rootKind)
+    [InlineData("case.csv", CatalogItemKind.Media)]
+    [InlineData("case.tsv", CatalogItemKind.Media)]
+    [InlineData("case.csv", CatalogItemKind.Folder)]
+    [InlineData("case.tsv", CatalogItemKind.Folder)]
+    public async Task DelimitedRoundTripPreservesCaseDistinctRoots(string fileName, CatalogItemKind rootKind)
     {
         using var workspace = new TestWorkspace();
         var path = workspace.GetPath(fileName);
         var plugin = GetPlugin(fileName);
-        CatalogRecord[] input =
+        CatalogItem[] input =
         [
             new("first", "Library", rootKind),
             new("second", "LIbrary", rootKind),
-            new("one", "x.txt", CatalogRecordKind.File) { ParentId = "first", Size = 1 },
-            new("two", "x.txt", CatalogRecordKind.File) { ParentId = "second", Size = 2 }
+            new("one", "x.txt", CatalogItemKind.File) { ParentId = "first", Size = 1 },
+            new("two", "x.txt", CatalogItemKind.File) { ParentId = "second", Size = 2 }
         ];
         await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
-        var records = await ReadFile(plugin, path).Records.ToListAsync();
+        using var imported = await ReadFileAsync(plugin, path);
+        var records = await imported.Items.GetAll().ToListAsync();
         Assert.Equal(4, records.Count);
         var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
         var second = Assert.Single(records, item => item.Name == "LIbrary" && item.ParentId is null);
@@ -341,14 +345,15 @@ public sealed class DiskExplorerProfessionalTests
         using var workspace = new TestWorkspace();
         var path = workspace.GetPath(fileName);
         var plugin = GetPlugin(fileName);
-        CatalogRecord[] input =
+        CatalogItem[] input =
         [
-            new("first", "Library", CatalogRecordKind.Folder),
-            new("second", "LIbrary", CatalogRecordKind.Folder) { ParentId = "first" },
-            new("file", "x.txt", CatalogRecordKind.File) { ParentId = "second" }
+            new("first", "Library", CatalogItemKind.Folder),
+            new("second", "LIbrary", CatalogItemKind.Folder) { ParentId = "first" },
+            new("file", "x.txt", CatalogItemKind.File) { ParentId = "second" }
         ];
         await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
-        var records = await ReadFile(plugin, path).Records.ToListAsync();
+        using var imported = await ReadFileAsync(plugin, path);
+        var records = await imported.Items.GetAll().ToListAsync();
         var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
         var second = Assert.Single(records, item => item.Name == "LIbrary" && item.ParentId == first.Id);
         Assert.Contains(records, item => item.Name == "x.txt" && item.ParentId == second.Id);
@@ -363,11 +368,13 @@ public sealed class DiskExplorerProfessionalTests
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
 
-    private static FileReadResult ReadFile(IFileReader plugin, string path)
+    private static async Task<InMemoryCatalogRepository> ReadFileAsync(IFileReader plugin, string path)
     {
         using var source = File.OpenRead(path);
         Assert.True(Assert.IsAssignableFrom<IContentAwareFileFormatCapability>(plugin)
             .CanHandleContent(source, Path.GetFileName(path)));
-        return plugin.ReadAsync(path);
+        var catalog = new InMemoryCatalogRepository();
+        await plugin.ReadAsync(path, catalog);
+        return catalog;
     }
 }

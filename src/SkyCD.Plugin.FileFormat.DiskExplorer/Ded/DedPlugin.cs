@@ -1,4 +1,5 @@
 using SkyCD.SDK.Services;
+using SkyCD.SDK.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
 using SkyCD.SDK.Capabilities.Catalog;
 using System.Runtime.CompilerServices;
@@ -35,8 +36,8 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
             CanWrite: true);
 
     public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        ICatalogReadRepository catalog, CancellationToken cancellationToken = default) =>
-        DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, catalog.ReadDocumentsAsync(cancellationToken), cancellationToken);
+        ICatalog catalog, CancellationToken cancellationToken = default) =>
+        DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
 
     /// <summary>
     /// Claims a stream only when the file name carries the <c>.ded</c>
@@ -59,13 +60,17 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
         return DedRecognizer.IsDiskExplorerDatabase(stream);
     }
 
-    public FileReadResult ReadAsync(string sourcePath, CancellationToken cancellationToken = default)
+    public async Task ReadAsync(string sourcePath, ICatalog catalog, CancellationToken cancellationToken = default)
     {
         var metadata = new Dictionary<string, object?>(StringComparer.Ordinal);
-        return new FileReadResult(ReadRecordsAsync(sourcePath, metadata, cancellationToken), metadata);
+        await catalog.Items.ReplaceAsync(ReadRecordsAsync(sourcePath, metadata, cancellationToken), cancellationToken);
+        foreach (var (name, value) in metadata)
+        {
+            catalog.Properties[name] = value;
+        }
     }
 
-    private static async IAsyncEnumerable<CatalogRecord> ReadRecordsAsync(
+    private static async IAsyncEnumerable<CatalogItem> ReadRecordsAsync(
         string sourcePath, Dictionary<string, object?> metadata, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var document = await ReadDocumentAsync(sourcePath, cancellationToken);
@@ -88,10 +93,10 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
         return DedCatalogMapper.BuildRows(database, Path.GetFileName(sourcePath));
     }
 
-    public async Task<long> WriteAsync(string destinationPath, ICatalogReadRepository catalog,
-        IReadOnlyDictionary<string, object?>? metadata = null, CancellationToken cancellationToken = default)
+    public async Task<long> WriteAsync(string destinationPath, ICatalog catalog,
+        CancellationToken cancellationToken = default)
     {
-        var records = catalog.ReadDocumentsAsync(cancellationToken);
+        var records = catalog.Items.GetAll(cancellationToken);
         var rows = await DiskExplorerRecordProjection.ToRowsAsync(records, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var database = ResolveDatabase(rows, Path.GetFileName(destinationPath));
