@@ -4,7 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/SkyCD/SkyCD.Plugin.FileFormat.DiskExplorer/total?style=flat-square)](https://github.com/SkyCD/SkyCD.Plugin.FileFormat.DiskExplorer/releases)
 [![SkyCD v3.0+](https://img.shields.io/badge/SkyCD-v3.0%2B-blue?style=flat-square)](https://github.com/SkyCD/SkyCD/releases)
 
-# Disk Explorer Professional
+# Disk Explorer Professional Fileformats
 
 This plugin lets SkyCD open catalogs and reports saved by
 [Disk Explorer Professional](https://web.archive.org/web/20160326181611/http://tjelinek.com/main.php?section=da),
@@ -21,7 +21,7 @@ writes a new file.
 ### From the SkyCD marketplace (recommended)
 
 1. Open SkyCD and go to **Options → Plugins**.
-2. Search for "Disk Explorer Professional" in the marketplace and choose **Install**.
+2. Search for "Disk Explorer Professional Fileformats" in the marketplace and choose **Install**.
 3. SkyCD activates the plugin; restart is not required.
 
 ### Manual installation
