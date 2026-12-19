@@ -72,8 +72,8 @@ Saved from SkyCD:
 - **HTML report bundle**: an index page plus one page per category, volume and folder in a
   sibling folder, with navigation links.
 - **Delimited text**: comma-separated for `.csv` and tab-separated for `.tsv`. Values that start
-  with `=`, `+`, `-` or `@` get a leading apostrophe, so a spreadsheet program does not run them
-  as formulas when you open the file there.
+  with an equals sign, plus, minus or at sign get a leading apostrophe, so a spreadsheet program
+  does not run them as formulas when you open the file there.
 - **Native catalog (`.ded`)**: a catalog in the layout Disk Explorer Professional 3 reads.
 
 ## Not supported
