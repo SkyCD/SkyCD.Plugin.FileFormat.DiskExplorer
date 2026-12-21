@@ -1,5 +1,5 @@
 using System;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.Database.Catalog.Items;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -7,46 +7,37 @@ using System.Threading.Tasks;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Import;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
-using SkyCD.SDK.Capabilities.Catalog;
-using SkyCD.SDK.Capabilities.FileFormats;
+
+using SkyCD.SDK.FileFormats.DataLoss;
 using static SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Import.DedCatalogMapper;
 
 namespace SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Export;
 
 internal static class DedProfessionalLossAssessment
 {
-    internal static async Task<IReadOnlyList<FileFormatDataLossItem>> AssessAsync(string formatId, string fileName,
+    internal static async Task<FileFormatDataLossCollection> AssessAsync(string formatId, string fileName,
         IAsyncEnumerable<CatalogItem> records, CancellationToken cancellationToken)
     {
-        var snapshot = await records.ToListAsync(cancellationToken);
-        var rows = await DiskExplorerRecordProjection.ToRowsAsync(snapshot.ToAsyncEnumerable(), cancellationToken);
+        var loss = new FileFormatDataLossCollection();
+        var rows = await DiskExplorerRecordProjection.ToRowsAsync(CountRecords(records, loss, cancellationToken), cancellationToken);
         var database = DedCatalogMapper.ToDatabase(rows);
         var objectsById = database.Objects.ToDictionary(item => item.ObjectId);
-        var entries = new List<FileFormatDataLossEntry>(snapshot.Count);
-        var reparented = new List<string>();
-        var changedKinds = new List<string>();
-        var incompleteContents = new List<string>();
-        for (var index = 0; index < snapshot.Count; index++)
+        for (var index = 0; index < rows.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var record = snapshot[index];
+            var record = rows[index];
             var item = database.Objects[index];
-            var retained = RetainedProperties(record, item);
-            var lost = record.Properties.Where(property => property.Value is not null && !retained.Contains(property.Key))
-                .ToDictionary(property => property.Key, _ => (string?)null, StringComparer.OrdinalIgnoreCase);
-            entries.Add(new FileFormatDataLossEntry(record.Id, record.ParentId, record.Name,
-                record.Kind.ToString(), record.Size, record.Status, lost));
-            if (record.ContentsState != CatalogItemContentsState.Known)
-            {
-                incompleteContents.Add(record.Name);
-            }
+            var properties = (Dictionary<string, object?>)record["properties"]!;
+            var retained = RetainedProperties(properties, item);
+            var lostCount = properties.LongCount(property => property.Value is not null && !retained.Contains(property.Key));
+            if (lostCount > 0) loss.Add(FileFormatDataLossCategories.EntryProperties, lostCount);
 
             var hasParent = item.ParentId != 0;
             var parent = objectsById.GetValueOrDefault(item.ParentId);
             if ((item.Kind is not (DedObjectKind.Volume or DedObjectKind.Database) && !hasParent) ||
-                parent?.Kind == DedObjectKind.Database || (record.ParentId is not null && !hasParent))
+                parent?.Kind == DedObjectKind.Database || (record["parentId"] is not null && !hasParent))
             {
-                reparented.Add(record.Name);
+                loss.Add(FileFormatDataLossCategories.EntryParentIds);
             }
 
             var nativeKind = item.Kind switch
@@ -55,23 +46,27 @@ internal static class DedProfessionalLossAssessment
                 DedObjectKind.Folder or DedObjectKind.CategoryFolder => CatalogItemKind.Folder,
                 _ => CatalogItemKind.File
             };
-            if (item.Kind is DedObjectKind.Database or DedObjectKind.CategoryFolder || record.Kind != nativeKind)
+            if (item.Kind is DedObjectKind.Database or DedObjectKind.CategoryFolder || !string.Equals(record["kind"] as string, nativeKind.ToString(), StringComparison.OrdinalIgnoreCase))
             {
-                changedKinds.Add(record.Name);
+                loss.Add(FileFormatDataLossCategories.EntryKinds);
             }
         }
 
-        var loss = FileFormatDataLossAssessmentBuilder.AssessEntries(
-            new FileFormatDataLossRequest(formatId, fileName, entries, [], "en"),
-            FileFormatEntryFieldSupport.Id | FileFormatEntryFieldSupport.ParentId |
-            FileFormatEntryFieldSupport.Kind | FileFormatEntryFieldSupport.Size).ToList();
-        AddLoss(loss, FileFormatDataLossFields.ParentId, reparented);
-        AddLoss(loss, FileFormatDataLossFields.Kind, changedKinds);
-        AddLoss(loss, FileFormatDataLossFields.ContentsState, incompleteContents);
         return loss;
     }
 
-    private static HashSet<string> RetainedProperties(CatalogItem record, DedCatalogObject item)
+    private static async IAsyncEnumerable<CatalogItem> CountRecords(IAsyncEnumerable<CatalogItem> records,
+        FileFormatDataLossCollection loss, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var record in records.WithCancellation(cancellationToken))
+        {
+            if (!string.IsNullOrWhiteSpace(record.Status)) loss.Add(FileFormatDataLossCategories.EntryStatuses);
+            if (record.ContentsState != CatalogItemContentsState.Known) loss.Add(FileFormatDataLossCategories.EntryContentsStates);
+            yield return record;
+        }
+    }
+
+    private static HashSet<string> RetainedProperties(IReadOnlyDictionary<string, object?> properties, DedCatalogObject item)
     {
         // The mapper regenerates these fields from the native tables.
         var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -84,12 +79,12 @@ internal static class DedProfessionalLossAssessment
         if (item.Kind != DedObjectKind.Database)
         {
             retained.Add(ModifiedProperty);
-            if (Equals(record.Properties.GetValueOrDefault("Date"), DedFileTime.ToDateText(item.ModifiedFileTime)))
+            if (Equals(properties.GetValueOrDefault("Date"), DedFileTime.ToDateText(item.ModifiedFileTime)))
             {
                 retained.Add("Date");
             }
 
-            if (Equals(record.Properties.GetValueOrDefault("Time"), DedFileTime.ToTimeText(item.ModifiedFileTime)))
+            if (Equals(properties.GetValueOrDefault("Time"), DedFileTime.ToTimeText(item.ModifiedFileTime)))
             {
                 retained.Add("Time");
             }
@@ -100,7 +95,7 @@ internal static class DedProfessionalLossAssessment
             retained.UnionWith([FlagsProperty, LogicalSizeProperty]);
             foreach (var key in new[] { "Description", "Comment" })
             {
-                if (Equals(record.Properties.GetValueOrDefault(key), item.Description.Value))
+                if (Equals(properties.GetValueOrDefault(key), item.Description.Value))
                 {
                     retained.Add(key);
                 }
@@ -134,12 +129,4 @@ internal static class DedProfessionalLossAssessment
         return retained;
     }
 
-    private static void AddLoss(List<FileFormatDataLossItem> loss, string field, List<string> names)
-    {
-        if (names.Count > 0)
-        {
-            loss.Add(new FileFormatDataLossItem(FileFormatDataLossCategories.Entries,
-                field, names.Count, string.Join(", ", names.Take(3))));
-        }
-    }
 }

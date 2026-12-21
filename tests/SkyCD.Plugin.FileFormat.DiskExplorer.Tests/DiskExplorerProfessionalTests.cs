@@ -1,6 +1,6 @@
 using SkyCD.Testing;
-using SkyCD.SDK.Models;
-using SkyCD.SDK.Capabilities.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
+
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Exceptions;
 using System;
 using System.Buffers.Binary;
@@ -18,7 +18,10 @@ using SkyCD.Plugin.FileFormat.DiskExplorer.Html;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Parsing;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats.DataLoss;
+using SkyCD.SDK.FileFormats.Detection;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.TestSupport;
 using Xunit;
 
@@ -146,7 +149,7 @@ public sealed class DiskExplorerProfessionalTests
         using var workspace = new TestWorkspace();
         var outputPath = workspace.GetPath(fileName);
         var plugin = GetPlugin(fileName);
-        var writer = Assert.IsAssignableFrom<IFileWriter>(plugin);
+        var writer = Assert.IsAssignableFrom<IFileWriterCapability>(plugin);
         var bytes = await writer.WriteAsync(outputPath, new InMemoryCatalogRepository(rows));
         Assert.Equal(new FileInfo(outputPath).Length, bytes);
 
@@ -161,22 +164,22 @@ public sealed class DiskExplorerProfessionalTests
     [Fact]
     public async Task DedSavePreflightReportsOnlyUnsupportedEntryData()
     {
-        IFileWriter writer = new DedPlugin();
+        IFileWriterCapability writer = new DedPlugin();
         var volume = new CatalogItem("volume", "Disc", CatalogItemKind.Media);
         var file = new CatalogItem("file", "song.mp3", CatalogItemKind.File)
         {
             ParentId = volume.Id,
             Size = 24,
-            Properties = new SkyCD.SDK.Properties.PropertiesCollection { ["Description"] = "Live recording" }
+            Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection { ["Description"] = "Live recording" }
         };
 
-        Assert.Empty(await writer.AssessDataLossAsync("catalog.ded", new InMemoryCatalogRepository(new[] { volume, file })));
+        Assert.False((await writer.AssessDataLossAsync("catalog.ded", new InMemoryCatalogRepository(new[] { volume, file }))).HasLoss);
 
         var extraMetadata = file with
         {
             Status = "Checked",
             ContentsState = CatalogItemContentsState.Incomplete,
-            Properties = new SkyCD.SDK.Properties.PropertiesCollection(new Dictionary<string, object?>(file.Properties)
+            Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection(new Dictionary<string, object?>(file.Properties)
             {
                 ["Artist"] = "Quartet",
                 ["DedCreatedFileTime"] = "132676141901234567"
@@ -186,14 +189,10 @@ public sealed class DiskExplorerProfessionalTests
         var loss = await writer.AssessDataLossAsync("catalog.ded",
             new InMemoryCatalogRepository(new[] { volume, extraMetadata, looseFile }));
 
-        Assert.True(loss.Count == 5, string.Join(" | ", loss));
-        Assert.All(loss, item => Assert.Equal(FileFormatDataLossCategories.Entries, item.Category));
-        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.Status && item.Sample == file.Name);
-        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.ContentsState && item.Sample == file.Name);
-        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.PropertyKeyPrefix + "Artist"
-            && item.AffectedCount == 1 && item.Sample == file.Name);
-        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.PropertyKeyPrefix + "DedCreatedFileTime");
-        Assert.Contains(loss, item => item.Name == FileFormatDataLossFields.ParentId && item.Sample == looseFile.Name);
+        Assert.Equal(1, loss[FileFormatDataLossCategories.EntryStatuses]);
+        Assert.Equal(1, loss[FileFormatDataLossCategories.EntryContentsStates]);
+        Assert.Equal(2, loss[FileFormatDataLossCategories.EntryProperties]);
+        Assert.Equal(1, loss[FileFormatDataLossCategories.EntryParentIds]);
     }
 
 
@@ -254,7 +253,7 @@ public sealed class DiskExplorerProfessionalTests
             new("file", "root.txt", CatalogItemKind.File) { Size = 12 }
         ];
 
-        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
+        await Assert.IsAssignableFrom<IFileWriterCapability>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
         using var result = await ReadFileAsync(plugin, path);
         var records = await result.Items.GetAll().ToListAsync();
         Assert.Equal(3, records.Count);
@@ -325,7 +324,7 @@ public sealed class DiskExplorerProfessionalTests
             new("one", "x.txt", CatalogItemKind.File) { ParentId = "first", Size = 1 },
             new("two", "x.txt", CatalogItemKind.File) { ParentId = "second", Size = 2 }
         ];
-        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
+        await Assert.IsAssignableFrom<IFileWriterCapability>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
         using var imported = await ReadFileAsync(plugin, path);
         var records = await imported.Items.GetAll().ToListAsync();
         Assert.Equal(4, records.Count);
@@ -351,7 +350,7 @@ public sealed class DiskExplorerProfessionalTests
             new("second", "LIbrary", CatalogItemKind.Folder) { ParentId = "first" },
             new("file", "x.txt", CatalogItemKind.File) { ParentId = "second" }
         ];
-        await Assert.IsAssignableFrom<IFileWriter>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
+        await Assert.IsAssignableFrom<IFileWriterCapability>(plugin).WriteAsync(path, new InMemoryCatalogRepository(input));
         using var imported = await ReadFileAsync(plugin, path);
         var records = await imported.Items.GetAll().ToListAsync();
         var first = Assert.Single(records, item => item.Name == "Library" && item.ParentId is null);
@@ -359,7 +358,7 @@ public sealed class DiskExplorerProfessionalTests
         Assert.Contains(records, item => item.Name == "x.txt" && item.ParentId == second.Id);
     }
 
-    private static IFileReader GetPlugin(string name) => Path.GetExtension(name) switch
+    private static IFileReaderCapability GetPlugin(string name) => Path.GetExtension(name) switch
     {
         ".xml" => new DiskExplorerPlugin(new RecordingTranslationService()),
         ".csv" or ".tsv" => new DiskExplorerDelimitedPlugin(),
@@ -368,7 +367,7 @@ public sealed class DiskExplorerProfessionalTests
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
 
-    private static async Task<InMemoryCatalogRepository> ReadFileAsync(IFileReader plugin, string path)
+    private static async Task<InMemoryCatalogRepository> ReadFileAsync(IFileReaderCapability plugin, string path)
     {
         using var source = File.OpenRead(path);
         Assert.True(Assert.IsAssignableFrom<IContentAwareFileFormatCapability>(plugin)

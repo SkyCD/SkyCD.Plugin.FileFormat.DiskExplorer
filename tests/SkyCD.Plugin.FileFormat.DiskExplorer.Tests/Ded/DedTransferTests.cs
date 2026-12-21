@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using SkyCD.SDK.Capabilities.FileFormats;
+
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Exceptions;
 using Xunit;

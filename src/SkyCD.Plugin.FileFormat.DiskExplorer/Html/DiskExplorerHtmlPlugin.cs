@@ -1,15 +1,20 @@
-using SkyCD.SDK.Services;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.FileFormats.DataLoss;
+
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Models;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
-using SkyCD.SDK.Capabilities.Catalog;
+
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats;
+using SkyCD.SDK.FileFormats.Detection;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Export;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Parsing;
 
@@ -20,7 +25,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Html;
 /// (read and write). Detection requires report-shaped markup so unrelated HTML
 /// files sharing the .htm/.html extension are never claimed.
 /// </summary>
-public sealed class DiskExplorerHtmlPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
+public sealed class DiskExplorerHtmlPlugin : IFileReaderCapability, IFileWriterCapability, IContentAwareFileFormatCapability
 {
     public FileFormatDescriptor SupportedFormat =>
         new(
@@ -31,9 +36,13 @@ public sealed class DiskExplorerHtmlPlugin : IFileReader, IFileWriter, IContentA
             CanRead: true,
             CanWrite: true);
 
-    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        ICatalog catalog, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+    public async Task<FileFormatDataLossCollection> AssessDataLossAsync(string fileName,
+        ICatalog catalog, CancellationToken cancellationToken = default)
+    {
+        var loss = await DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+        loss.Add(FileFormatDataLossCategories.CatalogMetadata, catalog.Properties.Count);
+        return loss;
+    }
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer HTML report.

@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html.Models;
-using SkyCD.SDK.Capabilities.FileFormats;
+
 using SkyCD.TestSupport;
 using Xunit;
 

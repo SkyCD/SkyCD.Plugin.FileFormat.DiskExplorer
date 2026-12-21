@@ -1,12 +1,13 @@
+using SkyCD.SDK.FileFormats.DataLoss;
 using System;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.Database.Catalog.Items;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using SkyCD.SDK.Capabilities.Catalog;
-using SkyCD.SDK.Capabilities.FileFormats;
+
+
 
 namespace SkyCD.Plugin.FileFormat.DiskExplorer.Import;
 
@@ -19,7 +20,7 @@ internal static class DiskExplorerRecordProjection
             ParentId = (string?)row["parentId"],
             Size = ReadSize(row.GetValueOrDefault("sizeBytes") ?? row.GetValueOrDefault("size")),
             ChildrenCount = ReadSize(row.GetValueOrDefault("childrenCount")),
-            Properties = new SkyCD.SDK.Properties.PropertiesCollection((IReadOnlyDictionary<string, object?>)row["properties"]!)
+            Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection((IReadOnlyDictionary<string, object?>)row["properties"]!)
         };
 
     private static long ReadSize(object? value)
@@ -53,16 +54,15 @@ internal static class DiskExplorerRecordProjection
         return rows;
     }
 
-    public static async Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string formatId, string fileName,
+    public static async Task<FileFormatDataLossCollection> AssessDataLossAsync(string formatId, string fileName,
         IAsyncEnumerable<CatalogItem> records, CancellationToken cancellationToken)
     {
-        var entries = await records.Select(static record => new FileFormatDataLossEntry(
-            record.Id, record.ParentId, record.Name, record.Kind.ToString(), record.Size, record.Status,
-            record.Properties.ToDictionary(static pair => pair.Key, static _ => (string?)null)))
-            .ToArrayAsync(cancellationToken);
-        return FileFormatDataLossAssessmentBuilder.AssessEntries(
-            new FileFormatDataLossRequest(formatId, fileName, entries, [], "en"),
-            FileFormatEntryFieldSupport.ParentId | FileFormatEntryFieldSupport.Kind |
-            FileFormatEntryFieldSupport.Size | FileFormatEntryFieldSupport.Properties);
+        var loss = new FileFormatDataLossCollection();
+        await foreach (var record in records.WithCancellation(cancellationToken))
+        {
+            loss.Add(FileFormatDataLossCategories.EntryIds);
+            if (!string.IsNullOrWhiteSpace(record.Status)) loss.Add(FileFormatDataLossCategories.EntryStatuses);
+        }
+        return loss;
     }
 }

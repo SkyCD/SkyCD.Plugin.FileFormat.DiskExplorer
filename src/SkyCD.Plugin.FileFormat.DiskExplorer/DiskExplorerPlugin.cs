@@ -1,15 +1,19 @@
-using SkyCD.SDK.Services;
-using SkyCD.SDK.Models;
-using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
+using SkyCD.SDK.FileFormats.DataLoss;
 using SkyCD.SDK.Localization;
-using SkyCD.SDK.Capabilities.Catalog;
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
+using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
+
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats;
+using SkyCD.SDK.FileFormats.Detection;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Export;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Parsing;
@@ -21,7 +25,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer;
 /// (read and write). Detection requires the exact <c>REPORT</c> root plus report
 /// shape, so unrelated XML files sharing the .xml extension are never claimed.
 /// </summary>
-public sealed class DiskExplorerPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
+public sealed class DiskExplorerPlugin : IFileReaderCapability, IFileWriterCapability, IContentAwareFileFormatCapability
 {
     public DiskExplorerPlugin(ITranslationService registry)
     {
@@ -39,9 +43,13 @@ public sealed class DiskExplorerPlugin : IFileReader, IFileWriter, IContentAware
             CanRead: true,
             CanWrite: true);
 
-    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        ICatalog catalog, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+    public async Task<FileFormatDataLossCollection> AssessDataLossAsync(string fileName,
+        ICatalog catalog, CancellationToken cancellationToken = default)
+    {
+        var loss = await DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+        loss.Add(FileFormatDataLossCategories.CatalogMetadata, catalog.Properties.Count);
+        return loss;
+    }
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer XML report.
