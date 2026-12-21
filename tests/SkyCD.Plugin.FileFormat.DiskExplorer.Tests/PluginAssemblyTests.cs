@@ -4,7 +4,8 @@ using System.Linq;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Html;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.SDK.Localization;
 using Xunit;
 
@@ -19,8 +20,8 @@ public sealed class PluginAssemblyTests
     {
         Assert.Single(typeof(DiskExplorerPlugin).GetConstructors());
         var registry = new RecordingTranslationService();
-        IFileReader[] readers = [new DiskExplorerPlugin(registry), new DedPlugin(), new DiskExplorerHtmlPlugin(), new DiskExplorerDelimitedPlugin()];
-        Assert.All(readers, reader => Assert.IsAssignableFrom<IFileWriter>(reader));
+        IFileReaderCapability[] readers = [new DiskExplorerPlugin(registry), new DedPlugin(), new DiskExplorerHtmlPlugin(), new DiskExplorerDelimitedPlugin()];
+        Assert.All(readers, reader => Assert.IsAssignableFrom<IFileWriterCapability>(reader));
 
         var catalog = Assert.IsType<EmbeddedTranslationCatalog>(registry.Catalog);
         var yaml = Assert.IsType<string>(catalog.GetCatalog(culture));

@@ -1,7 +1,9 @@
-using SkyCD.SDK.Services;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.FileFormats.DataLoss;
+
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
-using SkyCD.SDK.Capabilities.Catalog;
+
 using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
@@ -10,7 +12,10 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats;
+using SkyCD.SDK.FileFormats.Detection;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Exceptions;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Export;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Ded.Import;
@@ -24,7 +29,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Ded;
 /// (<c>.ded</c>). Reads map the typed object graph to host catalog rows and
 /// writes emit the native Disk Explorer Professional 3 database layout.
 /// </summary>
-public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
+public sealed class DedPlugin : IFileReaderCapability, IFileWriterCapability, IContentAwareFileFormatCapability
 {
     public FileFormatDescriptor SupportedFormat =>
         new(
@@ -35,9 +40,13 @@ public sealed class DedPlugin : IFileReader, IFileWriter, IContentAwareFileForma
             CanRead: true,
             CanWrite: true);
 
-    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        ICatalog catalog, CancellationToken cancellationToken = default) =>
-        DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+    public async Task<FileFormatDataLossCollection> AssessDataLossAsync(string fileName,
+        ICatalog catalog, CancellationToken cancellationToken = default)
+    {
+        var loss = await DedProfessionalLossAssessment.AssessAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+        loss.Add(FileFormatDataLossCategories.CatalogMetadata, catalog.Properties.Count);
+        return loss;
+    }
 
     /// <summary>
     /// Claims a stream only when the file name carries the <c>.ded</c>

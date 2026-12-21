@@ -1,14 +1,19 @@
-using SkyCD.SDK.Services;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.FileFormats.DataLoss;
+
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Models;
-using SkyCD.SDK.Capabilities.Catalog;
+
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats;
+using SkyCD.SDK.FileFormats.Detection;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Export;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Delimited.Parsing;
 using SkyCD.Plugin.FileFormat.DiskExplorer.Import;
@@ -21,7 +26,7 @@ namespace SkyCD.Plugin.FileFormat.DiskExplorer.Delimited;
 /// dialects are rejected with actionable diagnostics instead of being
 /// guessed; unknown columns import as extension metadata.
 /// </summary>
-public sealed class DiskExplorerDelimitedPlugin : IFileReader, IFileWriter, IContentAwareFileFormatCapability
+public sealed class DiskExplorerDelimitedPlugin : IFileReaderCapability, IFileWriterCapability, IContentAwareFileFormatCapability
 {
     public FileFormatDescriptor SupportedFormat =>
         new(
@@ -32,9 +37,13 @@ public sealed class DiskExplorerDelimitedPlugin : IFileReader, IFileWriter, ICon
             CanRead: true,
             CanWrite: true);
 
-    public Task<IReadOnlyList<FileFormatDataLossItem>> AssessDataLossAsync(string fileName,
-        ICatalog catalog, CancellationToken cancellationToken = default) =>
-        DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+    public async Task<FileFormatDataLossCollection> AssessDataLossAsync(string fileName,
+        ICatalog catalog, CancellationToken cancellationToken = default)
+    {
+        var loss = await DiskExplorerRecordProjection.AssessDataLossAsync(SupportedFormat.FormatId, fileName, catalog.Items.GetAll(cancellationToken), cancellationToken);
+        loss.Add(FileFormatDataLossCategories.CatalogMetadata, catalog.Properties.Count);
+        return loss;
+    }
 
     /// <summary>
     /// Inspects the stream content to verify it is a Disk Explorer
